@@ -27,14 +27,8 @@ _ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT_ROOT = _ROOT / "output"
 DEFAULT_STATE_PATH = _ROOT / "runtime" / "state" / "idempotency.json"
 
-# 与 output/reports/<run_id>/report.md 一致的用户表述。
-_STATUS_MESSAGE: dict[str, str] = {
-    "SUCCESS": "全部物料处理成功。",
-    "PARTIAL": "部分成功：存在冲突，正常物料已处理，详见冲突清单。",
-    "REJECTED": "幂等拒绝：该批 Input 与 CTB 已成功处理过，未重复执行。",
-    "INVALID_INPUT": "输入非法：结构校验未通过，尚未开始处理。",
-    "FAILED": "处理失败：写后校验未通过或发生异常，输出已隔离，请查看报告。",
-}
+# 五状态话术唯一来源在 core.status_messages（ARCHITECTURE §4 三处一致）。
+from core.status_messages import STATUS_MESSAGES as _STATUS_MESSAGE
 
 
 class InvalidInputError(ValueError):

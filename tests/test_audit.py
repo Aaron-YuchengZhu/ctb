@@ -1,13 +1,15 @@
 """P1-6: audit = pure comparison + report serialisation (contract v1.8 §2.5, C4).
 
 Test output workbooks are built by hand — apply_plan is never called, so a
-writer bug cannot mask an audit bug. Fixtures live under output/audit_test/
-(the sandbox forbids symlinks, so pytest's tmp_path fixture is not used).
+writer bug cannot mask an audit bug. Workbooks are built in the system temp
+dir, never in output/ (that is the real product directory).
 """
 from __future__ import annotations
 
 import csv
 import hashlib
+import shutil
+import tempfile
 from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
@@ -17,7 +19,7 @@ from core.ctb_audit import build_report, verify_output
 from core.models import Conflict, RunReport, WriteOp
 
 ROOT = Path(__file__).resolve().parent.parent
-WORK = ROOT / "output" / "audit_test"
+WORK = Path(tempfile.mkdtemp(prefix="ctb_audit_test_"))
 
 
 def _case(name: str) -> Path:

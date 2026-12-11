@@ -140,3 +140,14 @@ def test_no_numeric_inputs_or_arithmetic(capsys):
     sig = inspect.signature(adapter.run_demand_roll_forward)
     assert set(sig.parameters) == {"ctb_path", "input_path", "period"}
     assert sig.parameters["period"].default is None
+
+
+# 9. 五状态话术必须与 CLI 同源同字（ARCHITECTURE §4 / ACCEPTANCE C7）。
+def test_status_messages_shared_with_cli():
+    from interfaces import cli as cli_mod
+
+    assert adapter._MESSAGES is cli_mod._STATUS_MESSAGE
+    assert set(adapter._MESSAGES) == {
+        "SUCCESS", "PARTIAL", "REJECTED", "INVALID_INPUT", "FAILED",
+    }
+    assert all(adapter._MESSAGES[k].strip() for k in adapter._MESSAGES)

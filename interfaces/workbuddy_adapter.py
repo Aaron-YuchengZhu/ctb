@@ -21,15 +21,9 @@ _OUTPUT_ROOT = Path(__file__).resolve().parents[1] / "output"
 # 但幂等状态必须共享一份，否则 Skill 与 CLI 的幂等记录互相看不见）。ARCHITECTURE §5。
 _STATE_PATH = Path(__file__).resolve().parents[1] / "runtime" / "state" / "idempotency.json"
 
-# Constant mapping: one Chinese sentence per status, for the Skill to relay.
-# Five distinct texts; SUCCESS/PARTIAL/REJECTED/FAILED are mutually distinguishable.
-_MESSAGES = {
-    "SUCCESS": "处理完成，全部物料已成功更新。",
-    "PARTIAL": "处理完成，部分物料存在冲突、其余已成功更新，请查看冲突清单。",
-    "REJECTED": "该批次此前已成功处理，出于幂等保护未重复执行，未生成新输出。",
-    "INVALID_INPUT": "输入校验未通过，未开始处理，请检查输入文件后重试。",
-    "FAILED": "处理失败，未生成有效输出，请查看错误信息后重试。",
-}
+# 五状态话术唯一来源在 core.status_messages（ARCHITECTURE §4 三处一致），
+# 与 CLI 同源同字，Skill 原样转述即可。
+from core.status_messages import STATUS_MESSAGES as _MESSAGES
 
 _REQUIRED_KEYS = (
     "status", "run_id", "period", "period_source", "output_path",
