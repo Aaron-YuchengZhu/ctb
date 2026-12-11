@@ -1,0 +1,5 @@
+# 双击运行时使用；改这里的路径即可，不需要改 bat
+ctb_path: "F:\\WorkSpace\\XR项目部\\CTB 12.3.xlsx"
+input_path: "F:\\WorkSpace\\XR项目部\\要货计划回复 12.7.xlsx"
+# 可留空：留空则由 Input 自动推导期次
+period: ""

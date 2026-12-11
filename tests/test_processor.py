@@ -1,0 +1,201 @@
+"""P1-8 — processor.run orchestration (contract v1.8 §2.7 / ARCHITECTURE §3).
+
+Uses the desensitized fixtures to exercise all five statuses plus period
+consistency, the idempotency last-record defect, force reruns, and
+unwritable-output handling.
+"""
+from __future__ import annotations
+
+import json
+import uuid
+from pathlib import Path
+
+import pytest
+
+from core import ctb_audit, ctb_parser, ctb_writer, idempotency
+from core.models import Conflict, RunRecord
+from modules.demand_roll_forward import processor
+
+ROOT = Path(__file__).resolve().parent.parent
+FIX = ROOT / "tests" / "fixtures"
+CTB = FIX / "ctb_sample.xlsx"
+INPUT = FIX / "input_sample.xlsx"
+PERIOD = "2026-12-07"
+
+
+@pytest.fixture
+def tmp_path():
+    base = ROOT / "output" / "_processor_test_tmp"
+    base.mkdir(exist_ok=True)
+    d = base / ("case-" + uuid.uuid4().hex[:8])
+    d.mkdir()
+    return d
+
+
+def _run(tmp_path, **kw):
+    defaults = dict(
+        ctb_path=CTB,
+        input_path=INPUT,
+        output_root=tmp_path / "out",
+        state_path=tmp_path / "state" / "idempotency.json",
+    )
+    defaults.update(kw)
+    return processor.run(**defaults)
+
+
+def _report_files(report_dir) -> set[str]:
+    return {p.name for p in Path(report_dir).iterdir()} if Path(report_dir).exists() else set()
+
+
+def _read_state(state_path) -> list[dict]:
+    p = Path(state_path)
+    return json.loads(p.read_text(encoding="utf-8"))["runs"] if p.exists() else []
+
+
+# 1. Full success
+def test_full_success(tmp_path):
+    rep = _run(tmp_path)
+    assert rep.status == "SUCCESS"
+    assert rep.period == PERIOD and rep.period_source == "derived"
+    assert rep.output_path and Path(rep.output_path).is_file()
+    assert _report_files(rep.report_dir) == {
+        "changes.csv", "conflicts.csv", "untouched.csv", "report.md"
+    }
+    assert rep.validation_errors == []
+    recs = _read_state(tmp_path / "state" / "idempotency.json")
+    assert len(recs) == 1 and recs[0]["status"] == "SUCCESS"
+
+
+# 2. Partial conflict (monkeypatch the planner to inject one unknown material)
+def test_partial_conflict(tmp_path, monkeypatch):
+    from core.models import RollForwardPlan
+    from modules.demand_roll_forward import algorithm
+
+    real = algorithm.plan_roll_forward
+
+    def with_conflict(ctb, records, rules):
+        plan = real(ctb, records, rules)
+        conflict = Conflict("UNKNOWN", "MATERIAL_NOT_FOUND", None, "未知物料", 1)
+        return RollForwardPlan(
+            write_ops=plan.write_ops, zero_cells=plan.zero_cells,
+            conflicts=plan.conflicts + (conflict,),
+            untouched_materials=plan.untouched_materials,
+            processed_materials=plan.processed_materials, notes=plan.notes,
+        )
+
+    monkeypatch.setattr(processor, "plan_roll_forward", with_conflict)
+    rep = _run(tmp_path)
+    assert rep.status == "PARTIAL"
+    assert rep.conflicts and any(c.material_id == "UNKNOWN" for c in rep.conflicts)
+    assert rep.output_path and Path(rep.output_path).is_file()
+
+
+# 3. Idempotent rejection
+def test_idempotent_rejection(tmp_path):
+    first = _run(tmp_path)
+    outs_before = set(Path(tmp_path / "out" / "processed").glob("*.xlsx"))
+    second = _run(tmp_path)
+    assert second.status == "REJECTED"
+    assert second.output_path == first.output_path
+    assert set(Path(tmp_path / "out" / "processed").glob("*.xlsx")) == outs_before
+    assert len(_read_state(tmp_path / "state" / "idempotency.json")) == 1
+
+
+# 4. Validation failure (negative qty input fixture)
+def test_invalid_input(tmp_path, monkeypatch):
+    bad_input = tmp_path / "bad_input.xlsx"
+    from openpyxl import load_workbook, Workbook
+
+    wb = load_workbook(INPUT)
+    ws = wb.active
+    ws.cell(2, 35).value = -5
+    wb.save(bad_input)
+    wb.close()
+    rep = _run(tmp_path, input_path=bad_input)
+    assert rep.status == "INVALID_INPUT"
+    assert rep.validation_errors
+    assert not (tmp_path / "out" / "processed").exists()
+    assert not (tmp_path / "state" / "idempotency.json").exists()
+
+
+# 5. Write-verification failure → FAILED + isolation
+def test_write_verify_failure_isolated(tmp_path, monkeypatch):
+    monkeypatch.setattr(processor.ctb_audit, "verify_output", lambda *a: (False, ["单元格不一致"]))
+    rep = _run(tmp_path)
+    assert rep.status == "FAILED"
+    assert rep.output_path is None
+    assert "单元格不一致" in rep.validation_errors
+    processed = tmp_path / "out" / "processed"
+    assert not processed.exists() or not list(processed.glob("*.xlsx"))
+    archives = list((tmp_path / "out" / "archive").glob("failed_*"))
+    assert len(archives) == 1
+    assert list(archives[0].glob("*.xlsx"))
+
+
+# 6. Period consistency
+def test_period_consistency(tmp_path):
+    bad = _run(tmp_path, period="WRONG-PERIOD")
+    assert bad.status == "INVALID_INPUT"
+    assert any("期次" in e for e in bad.validation_errors)
+    assert not (tmp_path / "out" / "processed").exists()
+
+    ok = _run(tmp_path, period=PERIOD)
+    assert ok.status == "SUCCESS" and ok.period_source == "cli"
+
+
+# 7. Idempotency defect regression: SUCCESS then FAILED must still reject
+def test_success_then_failed_still_rejected(tmp_path):
+    first = _run(tmp_path)
+    key = idempotency.make_key(
+        idempotency.file_sha256(INPUT),
+        idempotency.file_sha256(CTB),
+        PERIOD,
+        "demand_roll_forward",
+    )
+    state = tmp_path / "state" / "idempotency.json"
+    runs = _read_state(state)
+    runs.append(dict(runs[0], run_id="later_failed", status="FAILED"))
+    state.write_text(json.dumps({"version": 1, "runs": runs}), encoding="utf-8")
+    assert idempotency.lookup(state, key).run_id == "later_failed"  # last is FAILED
+
+    rep = _run(tmp_path)
+    assert rep.status == "REJECTED"
+    assert any("later_failed" in e or first.run_id in e for e in rep.validation_errors)
+
+
+# 8. Force rerun
+def test_force_rerun(tmp_path):
+    first = _run(tmp_path)
+    with pytest.raises(ValueError):
+        _run(tmp_path, force_rerun=True, force_reason=None)
+
+    rep = _run(tmp_path, force_rerun=True, force_reason="修正")
+    assert rep.status == "SUCCESS"
+    recs = _read_state(tmp_path / "state" / "idempotency.json")
+    forced = [r for r in recs if r.get("forced")]
+    assert len(forced) == 1
+    assert forced[0]["force_reason"] == "修正"
+    assert forced[0]["retry_of"] == first.run_id
+
+
+# Additional: unwritable output → FAILED, no half artifact
+def test_unwritable_output(tmp_path):
+    blocker = tmp_path / "blocker.xlsx"
+    blocker.write_text("not a directory", encoding="utf-8")
+    rep = _run(tmp_path, output_root=blocker / "nested")
+    assert rep.status == "FAILED"
+    assert rep.output_path is None
+    assert rep.validation_errors
+    assert all("Traceback" not in e for e in rep.validation_errors)
+
+
+# Additional: user report never contains a Python stack trace
+def test_user_report_has_no_traceback(tmp_path, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("kaboom")
+
+    monkeypatch.setattr(processor.ctb_audit, "verify_output", boom)
+    rep = _run(tmp_path)
+    assert rep.status == "FAILED"
+    assert all("Traceback" not in e and "File \"" not in e for e in rep.validation_errors)
+    assert any("kaboom" in e for e in rep.validation_errors)

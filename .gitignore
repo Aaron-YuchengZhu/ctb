@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# 测试残留（本项目 pytest 曾在项目根建临时目录）
+pytest-cache-files-*/
+pytest-of-*/
+_pytest_tmp/
+_pytest_tmpdir/
+_pytest_*/
+ctb_pytest_*/
+
+# 运行产物（不进版本库）
+output/*
+!output/.gitkeep
+logs/*
+!logs/.gitkeep
+runtime/state/*
+!runtime/state/.gitkeep
+
+# 本地
+.venv/
+venv/
+*.log
+
+# 临时安装目录（worker 遗留）
+.p3tmp/

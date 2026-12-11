@@ -1,0 +1,59 @@
+---
+name: ctb-processor
+description: 当用户要按最新「要货计划」更新 CTB 的周需求（Demand 前移）时使用本 Skill；负责收集路径、调用后台适配器并如实转述运行结果。
+---
+
+# CTB 周需求前移（ctb-processor）
+
+本 Skill 只负责收集路径、调用后台适配器、转述结果。所有数字与结论均由适配器给出，使用者与模型都不参与任何数值处理。
+
+## 何时触发
+
+当用户要按最新「要货计划」更新 CTB 的周需求（Demand 前移）时，触发本 Skill。
+
+## 需要收集的参数
+
+向使用者收集以下信息：
+
+1. **CTB 文件路径**：待更新的 CTB 文件位置。
+2. **Input（要货计划）文件路径**：作为需求来源的要货计划文件位置。
+3. **可选期次**：格式为 `YYYY-MM-DD`，可以留空；留空时由系统从 Input 推导，无需使用者提供。
+
+只收集这两条路径与可留空的期次，其余信息一律不要向使用者索取，也不要自行补齐。
+
+## 如何调用 adapter
+
+唯一入口如下（照此调用，不要改写）：
+
+```python
+from interfaces.workbuddy_adapter import run_demand_roll_forward
+result = run_demand_roll_forward(ctb_path, input_path, period=None)  # period 可省略/None → 自动推导
+```
+
+- `ctb_path` 与 `input_path` 就是收集到的两个文件路径；`period` 传使用者提供的期次，或留空（`None`）。
+- **调用方只传路径、不清洗不改写**：拿到什么路径就原样传入，不要清洗、规范化或改写文件内容，也不要对路径本身做任何加工。
+- 该调用不会抛异常、不会打印堆栈；无论成功还是失败，结果都在 `result` 字典中，直接读取即可。
+- `result` 的可用字段：`status` / `run_id` / `period` / `period_source` / `output_path` / `report_dir` / `changes_count` / `zero_skipped_count` / `conflicts` / `message` / `errors`。
+
+## 如何转述结果
+
+按 `result['status']` 分支转述；`message` 是唯一的结论话术，原样转述，不要自行改写结论：
+
+- **`SUCCESS`**：直接转述 `message`，并报告输出文件 `output_path` 与报告目录 `report_dir`。
+- **`PARTIAL`**：转述 `message`；必须提示查看 `conflicts`，或报告目录里的 conflicts.csv 中的冲突明细。不得说“全部完成”。
+- **`REJECTED`**：转述 `message`（幂等拒绝），说明未生成新输出，不要重复执行。
+- **`INVALID_INPUT`**：转述 `message`，并列出 `errors` 里的原因，提示使用者检查输入后重试。
+- **`FAILED`**：转述 `message` 与 `errors`，明确说明未生成有效输出。
+
+## 硬禁止条款
+
+以下条款为硬性约束，任何情况下都不得违反：
+
+- 禁止让模型自行计算任何需求数量、日期、周次、推移结果；
+- 禁止模型修改 adapter 返回的 `changes_count` / `conflicts` / `period` 等任何字段；
+- 禁止在 adapter 之外另写 Excel 处理逻辑；
+- 数字与结论只能来自 adapter 返回值。
+
+## 失败即失败
+
+若 `result['status'] != 'SUCCESS'` 时不得表述为成功。`PARTIAL` 也不是完全成功，必须如实说明存在冲突；`REJECTED`、`INVALID_INPUT`、`FAILED` 均表示本次未产出新的有效输出，不得含糊带过。

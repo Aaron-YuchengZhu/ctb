@@ -1,0 +1,50 @@
+module: demand_roll_forward
+version: "1.0.0"
+
+excel:
+  sheet_name: null            # null = 最新期次 sheet
+  header_row: 2
+  material_col: 5
+  week_header_format: "%Y-%m-%d"
+  demand_marker:
+    label_col_offset: -1
+    value: "Demand"
+    group_size: 3
+  lock_rule:
+    mode: config_date_with_structural_guard   # 唯一支持模式（契约 §1.8.3）
+    locked_through: "2026-12-07"
+    writable_from: "2026-12-14"
+    on_missing: reject
+
+period:
+  source: day_grid_first_col
+
+input:
+  # 下面两键补齐 §1.8 的 InputParseConfig 字段（§3 样例未列出，不得静默默认）
+  sheet_name: null            # null = 第一个工作表
+  material_col: 9
+  type_col: 28
+  total_col: 29
+  day_col_start: 35
+  day_col_end: 164
+  day_header_format: "%Y-%m-%d"
+  take_types: ["要货"]
+  period_from: day_grid_first_col
+
+roll_forward:
+  direction: backward
+  week_start: monday
+  boundary_overflow: next_writable_week
+  allow_zero_write: false
+  require_integer: true
+  take_type: "要货"
+
+output:
+  processed_dir: output/processed
+  reports_dir: output/reports
+  archive_dir: output/archive
+  filename_template: "CTB_{period}_{run_id}.xlsx"
+
+logging:
+  level: INFO
+  dir: logs
