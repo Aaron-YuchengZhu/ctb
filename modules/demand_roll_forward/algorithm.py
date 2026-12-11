@@ -39,10 +39,10 @@ def plan_roll_forward(
     """Compute the write plan for all CTB materials/weeks from Input records.
 
     ``records`` are aggregated per (material, Monday week) by the parser;
-    duplicate weeks for a material are summed here too. Every CTB material is
-    visited so zero cells stay auditable, but a material with no Input row at
-    all is never cleared: absence means "no data", not "zero demand"
-    (owner ruling, 2026-12-11). A bad material yields a Conflict, never an abort.
+    duplicate weeks for a material are summed here too. Only materials present in
+    both CTB and Input are visited (v1.9 §1.8.2.1): a material absent from Input
+    keeps its history untouched — absence means "no data", not "zero demand".
+    A bad material yields a Conflict, never an abort.
     """
     week_sum: dict[tuple[str, str], float] = {}
     source_row: dict[tuple[str, str], int] = {}
@@ -111,7 +111,9 @@ def plan_roll_forward(
                 )
             )
 
-    for mid in sorted(ctb_materials):
+    # v1.9 §1.8.2.1: 物料整体缺席 -> 整块跳过（charter 规则三），
+    # 不产 WriteOp/ZeroCell/Conflict，只进 untouched_materials。
+    for mid in sorted(ctb_materials & input_materials):
         block = ctb.materials[mid]
         if block.is_ambiguous:
             conflicts.append(
@@ -172,11 +174,6 @@ def plan_roll_forward(
                                 week=t_key,
                             )
                         )
-                elif mid not in input_materials:
-                    # 本次 Input 完全没有该物料的行：缺席表示「无数据」，不是
-                    # 「显式零需求」，不得把它在可写区的历史值清零。
-                    # (owner 裁决 2026-12-11，item 35)
-                    continue
                 else:
                     # target != 0, or target == 0 but current != 0 (a clear):
                     # both must produce a WriteOp, never a skip.

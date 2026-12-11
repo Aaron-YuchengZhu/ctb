@@ -219,6 +219,34 @@
       "qty": 0.0,
       "period": "2026-12-07",
       "source_row": 17
+    },
+    {
+      "material_id": "ZERO_M",
+      "week_key": "2026-12-07",
+      "qty": 0.0,
+      "period": "2026-12-07",
+      "source_row": 20
+    },
+    {
+      "material_id": "LOCK_DIFF_M",
+      "week_key": "2026-12-07",
+      "qty": 0.0,
+      "period": "2026-12-07",
+      "source_row": 21
+    },
+    {
+      "material_id": "LOCK_SAME_M",
+      "week_key": "2026-12-07",
+      "qty": 0.0,
+      "period": "2026-12-07",
+      "source_row": 22
+    },
+    {
+      "material_id": "AMB_M",
+      "week_key": "2026-12-07",
+      "qty": 0.0,
+      "period": "2026-12-07",
+      "source_row": 23
     }
   ]
 }

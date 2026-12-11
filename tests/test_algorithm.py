@@ -229,15 +229,17 @@ def test_snapshot_counts_match_c2(snapshot):
     ctb, records = snapshot
     plan = plan_roll_forward(ctb, records, RULES)
     assert len(plan.write_ops) == 218
-    assert len(plan.zero_cells) == 2708
-    assert len(plan.write_ops) + len(plan.zero_cells) == 2926  # 38 mats x 77 writable weeks
+    # v1.9: only the 28 materials present in Input are visited -> 28 x 77 = 2156
+    # writable cells; the 10 absent materials are skipped whole (770 cells).
+    assert len(plan.zero_cells) == 1938
+    assert len(plan.write_ops) + len(plan.zero_cells) == 2156
     assert plan.conflicts == ()
+    assert len(plan.untouched_materials) == 10
 
     input_mats = {r.material_id for r in records}
-    input_writes = sum(1 for w in plan.write_ops if w.material_id in input_mats)
-    input_zeros = sum(1 for z in plan.zero_cells if z.material in input_mats)
-    assert input_writes + input_zeros == 2156  # 28 mats x 77 writable weeks
-    assert input_writes == 218
+    assert all(w.material_id in input_mats for w in plan.write_ops)
+    assert all(z.material in input_mats for z in plan.zero_cells)
+    assert not (set(plan.untouched_materials) & input_mats)
 
 
 def test_snapshot_locked_region_untouched(snapshot):
@@ -263,7 +265,10 @@ def test_snapshot_cell_by_cell_against_input(snapshot):
 
     writable = {w.week_key for w in ctb.weeks if not w.is_locked}
     actual = {(w.material_id, w.week_key): w.new_value for w in plan.write_ops}
+    input_mats = {r.material_id for r in records}
     for mid, block in ctb.materials.items():
+        if mid not in input_mats:
+            continue  # v1.9 §1.8.2.1: absent material -> no WriteOp, no ZeroCell
         for wk in writable:
             target = expected.get((mid, _monday_shift(wk, 7)), 0.0)
             if target == 0 and block.week_values.get(wk, 0.0) == 0:
@@ -305,8 +310,10 @@ def test_locked_conflict_count_is_exact_not_inclusive(snapshot):
             is_ambiguous=block.is_ambiguous,
         )
 
-    # no Input records -> every locked target is 0; exactly 138 differ from current
-    plan = plan_roll_forward(ctb, [], RULES)
+    # every material present but with only a zero Input row -> locked target 0,
+    # exactly 138 differ from current (v1.9: `[]` would skip every material)
+    records = [InputRecord(mid, "2026-12-07", 0.0, "2026-12-07", 0) for mid in mats]
+    plan = plan_roll_forward(ctb, records, RULES)
     locks = [c for c in plan.conflicts if c.kind == "LOCKED_WEEK_TARGET"]
     assert len(locks) == 138
     assert len({(c.material_id, c.week_key) for c in locks}) == 138
@@ -359,7 +366,7 @@ def test_acceptance_real_parser_2156_cells_exact():
     for z in plan.zero_cells:
         covered[(z.material, z.week)].append(0.0)
 
-    assert len(covered) == 2926
+    assert len(covered) == 2156  # v1.9: 28 present materials x 77 writable weeks
     for mid in input_mats:
         for wk, col in writable.items():
             target = expected.get((mid, _monday_shift(wk, 7)), 0.0)
