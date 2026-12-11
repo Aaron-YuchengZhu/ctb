@@ -102,6 +102,40 @@ def test_idempotent_rejection(tmp_path):
     assert len(_read_state(tmp_path / "state" / "idempotency.json")) == 1
 
 
+# 3b. A4b: PARTIAL is not a lock — rerun allowed, exit 1 (not 2), retry_of chained
+def test_partial_then_rerun_allowed_a4b(tmp_path, monkeypatch):
+    """ACCEPTANCE A4b / ARCHITECTURE §4: PARTIAL 允许重跑（charter 规则：
+    失败与部分成功必须有恢复机制），第二次仍是 PARTIAL 并记 retry_of。"""
+    from core.models import RollForwardPlan
+    from modules.demand_roll_forward import algorithm
+
+    real = algorithm.plan_roll_forward
+
+    def with_conflict(ctb, records, rules):
+        plan = real(ctb, records, rules)
+        conflict = Conflict("UNKNOWN", "MATERIAL_NOT_FOUND", None, "未知物料", 1)
+        return RollForwardPlan(
+            write_ops=plan.write_ops, zero_cells=plan.zero_cells,
+            conflicts=plan.conflicts + (conflict,),
+            untouched_materials=plan.untouched_materials,
+            processed_materials=plan.processed_materials, notes=plan.notes,
+        )
+
+    monkeypatch.setattr(processor, "plan_roll_forward", with_conflict)
+    first = _run(tmp_path)
+    assert first.status == "PARTIAL"
+
+    second = _run(tmp_path)
+    assert second.status == "PARTIAL", "PARTIAL 不得被幂等拒绝锁死"
+    assert second.run_id != first.run_id
+    assert second.output_path and Path(second.output_path).is_file()
+
+    recs = _read_state(tmp_path / "state" / "idempotency.json")
+    assert len(recs) == 2
+    assert recs[1]["retry_of"] == recs[0]["run_id"]
+    assert recs[1]["status"] == "PARTIAL"
+
+
 # 4. Validation failure (negative qty input fixture)
 def test_invalid_input(tmp_path, monkeypatch):
     bad_input = tmp_path / "bad_input.xlsx"

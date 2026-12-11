@@ -7,11 +7,11 @@
 
 | 项 | 结果 |
 |---|---|
-| 自动化测试 | **177 passed, 0 failed, 0 skipped** in 29.77s |
+| 自动化测试 | **178 passed, 0 failed, 0 skipped** in 34.01s |
 | 真实样例端到端（BAT / adapter 两条路径） | 通过 |
 | 全局安全门槛 A1–A8 | 通过（A4 按 PA 裁决限定 SUCCESS） |
 | Code Auditor 独立审计（Phase 1 / Phase 2-3） | PASS / PASS WITH WARNINGS，均无 P0、无 P1 |
-| 扩展性验证（新增空模块骨架） | 通过：`git diff --stat core/` 为空，177 passed 不变 |
+| 扩展性验证（新增空模块骨架） | 通过：`git diff --stat core/` 为空，测试数不变 |
 | 已知未覆盖 | 真实 WorkBuddy 运行时穿透、BAT 有头桌面双击人工实测 |
 
 ## 2. 环境
@@ -31,7 +31,7 @@ set PYTHONPATH=.;C:\Users\<you>\miniconda3\Lib\site-packages;C:\...\yamlshim
 python -m pytest tests\ -q --basetemp=C:\Users\<you>\AppData\Local\Temp\ctb_bt
 ```
 
-## 3. 用例分布（177）
+## 3. 用例分布（178）
 
 | 文件 | 用例 | 覆盖 |
 |---|---|---|
@@ -43,7 +43,7 @@ python -m pytest tests\ -q --basetemp=C:\Users\<you>\AppData\Local\Temp\ctb_bt
 | `tests/test_idempotency.py` | 15 | C5：SHA256 键、改名同键、原子写、SUCCESS 命中、retry_of、无半成品 |
 | `tests/test_workbuddy_adapter.py` | 14 | 11 返回键、五状态话术同源（`is` 断言）、不抛异常不打印、state 路径与 CLI 同一文件 |
 | `tests/test_force_rerun.py` | 12 | Q9：无 `--reason` 拒绝、`forced`/`retry_of` 记录 |
-| `tests/test_processor.py` | 10 | 十步数据流、五状态、任一 SUCCESS 幂等、force、输出不可写、无堆栈报告 |
+| `tests/test_processor.py` | 11 | 十步数据流、五状态、任一 SUCCESS 幂等、A4b PARTIAL 可重跑链、force、输出不可写、无堆栈报告 |
 | `tests/test_audit.py` | 9 | C4：值与类型双比对、公式换同值字面量可检出、ArrayFormula、四文件报告 |
 | `tests/test_writer.py` | 8 | C3：白名单越界整批拒绝、公式格拒写、写后回读、src 字节不变 |
 | `tests/test_models.py` | 6 | P1-0 结构契约：字段逐字、frozen 仅 `CtbModel`、无方法 |
@@ -73,7 +73,7 @@ python -m pytest tests\ -q --basetemp=C:\Users\<you>\AppData\Local\Temp\ctb_bt
 | A2 非目标单元格未改 | PASS | 三轮对照：真实数据 218 条 `old==new` 全等（差 0）；夹具原样差 0；夹具人为 +5 格 +777 → 产物差异恰好 5 格、全在 `changes.csv` 声明的目标列、白名单外 0 格 |
 | A3 公式格未写入 | PASS | 19775 个公式格按 `ArrayFormula(text+ref)` 比对，0 变化 |
 | A4 成功批次不重复执行 | PASS | 连跑第二次 SUCCESS → 退出码 2、`processed/` 始终 1 文件 |
-| A4b PARTIAL/FAILED 可重跑 | PASS | `retry_of` 链 d5cd3f→dc637e→d77dea… 逐级可追 |
+| A4b PARTIAL/FAILED 可重跑 | PASS | `tests/test_processor.py::test_partial_then_rerun_allowed_a4b`：PARTIAL 连跑第二次仍 PARTIAL、新 run_id、`retry_of` 指向首次；真实样例 state 链 d5cd3f→dc637e→d77dea… 佐证 |
 | A5 部分冲突不阻塞正常物料 | PASS | 真实样例 138 条冲突下仍写入 218 格 |
 | A6 无伪造测试结果 | PASS | Auditor 逐条核对：无 skip 核心断言、无硬编码 expected；真实解析器路径单独存在（`test_acceptance_real_parser_2156_cells_exact`） |
 | A7 依赖版本锁定 | PASS | `requirements.txt` 全部 `==` |
@@ -93,7 +93,7 @@ python -m pytest tests\ -q --basetemp=C:\Users\<you>\AppData\Local\Temp\ctb_bt
 
 ## 7. 扩展性验证（ACCEPTANCE F 节）
 
-新建 `modules/_ext_probe/__init__.py`（纯 docstring 空模块）后复跑全量：`177 passed`，`git diff --stat core/` 为空（core 层零改动），验证完成后已删除该探针目录，工作区干净。
+新建 `modules/_ext_probe/__init__.py`（纯 docstring 空模块）后复跑全量：`178 passed`，`git diff --stat core/` 为空（core 层零改动），验证完成后已删除该探针目录，工作区干净。
 
 结论：新增一个业务模块骨架不需要碰 `core/`，扩展路径成立。
 
