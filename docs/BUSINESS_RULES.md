@@ -98,6 +98,8 @@ output/reports/<run_id>/
 
 **交付前必看 `report.md`**，再按状态决定是否翻 `conflicts.csv`。
 
+> 追溯口径：`run_id` 贯穿**产物文件名**（`CTB_<期次>_<run_id>.xlsx`）、**报告目录名**（`reports/<run_id>/`）与 `report.md` 首行标题，三者同名即可对上；三个 CSV 的列里不重复放 `run_id`（靠所在目录归属）。
+
 ## 6. 常见冲突含义
 
 | 冲突类型 | 意思 | 要不要管 |
