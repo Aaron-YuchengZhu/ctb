@@ -45,7 +45,21 @@ def test_read_config_emits_settable_lines(tmp_path):
     ]
 
 
-# 3. 周期非空时逐字透传（不推导、不改写）
+# 3. bat 的 CWD 必须是项目根：%~dp0..\.. 解析后等于仓库根，且 bat 里引用的
+#    相对路径（_read_config.py / config.yaml）在该 CWD 下真实存在。
+def test_bat_cwd_is_project_root():
+    root = MANUAL.parent.parent
+    lines = (MANUAL / "run_ctb.bat").read_text(encoding="utf-8").splitlines()
+    cd_lines = [ln for ln in lines if ln.lower().startswith("cd /d")]
+    assert cd_lines == ['cd /d "%~dp0..\\.."'], cd_lines
+    resolved = MANUAL / ".." / ".."
+    assert resolved.resolve() == root.resolve()
+    assert (resolved / "interfaces" / "manual" / "_read_config.py").is_file()
+    assert (resolved / "interfaces" / "manual" / "config.yaml").is_file()
+    assert (resolved / "interfaces" / "cli.py").is_file()
+
+
+# 4. 周期非空时逐字透传（不推导、不改写）
 def test_read_config_period_passthrough(tmp_path):
     cfg = tmp_path / "config.yaml"
     cfg.write_text(
