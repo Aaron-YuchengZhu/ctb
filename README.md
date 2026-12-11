@@ -6,7 +6,7 @@
 
 读取每周 CTB（需求）表与 Input（要货计划）表，按已定稿的业务规则计算每周需求，将结果写回 CTB 的一份**新副本**。原始业务表永不改动。第一期只实现 `demand_roll_forward` 一个业务模块。
 
-契约版本：v1.8（owner 已批准开工，2026-12-11，Q1–Q13 全部定稿；v1.8 变更 allow_zero_write=false）。
+契约版本：v1.9（owner 已批准开工，2026-12-11，Q1–Q13 全部定稿；v1.9 变更：Input 中完全缺席的物料整块跳过）。
 
 ## 两条运行路径（互相独立）
 
@@ -39,6 +39,7 @@ python -m interfaces.cli --ctb <CTB.xlsx> --input <Input.xlsx> [--period <YYYY-M
 - 写入采用**白名单**：只允许写 `Demand 行 × 周需求数字列` 的交集，集合外坐标直接拒绝；公式单元格（`cell.data_type == 'f'`）即使在白名单内也拒绝写入。
 - **只写 Demand 行，不写 SP 行与 Balance 行（SP/Balance 含派生公式，必须原样保留）。**
 - 零值跳过：`target == 0` 且 `原值 == 0` 时跳过写入，但记入 `plan.zero_cells` 留证据；`target == 0` 但 `原值 != 0`（需清零）必须写。
+- **物料整体缺席（Input 中一行都没有）整块跳过**：不产生 `WriteOp`/`ZeroCell`/`Conflict`，只进 `untouched_materials`。缺席表示"本次不涉及"，不是"需求归零"。
 - 期次（period）以前置推导为准：`--period` 可选，显式给出且与 Input 推导值不一致 → `INVALID_INPUT`，退出码 3，零落盘。
 - 幂等键 = `SHA256(Input) + SHA256(CTB) + 期次 + 模块名`；命中成功记录时拒绝重复执行（exit 2）。
 - **禁止联网调用**，所有依赖离线可用。
@@ -74,6 +75,8 @@ Python 3.11+，依赖见 `requirements.txt`（全部精确版本锁定）。安�
 
 ## 开发状态
 
-**Phase 0 骨架已建（P0-1 完成）：目录骨架、requirements、管理文档、脱敏夹具、骨架测试就位；业务代码尚未实现，P1 代码由后续任务负责。**
+**一期已交付（2026-12-11）。** Phase 0–4 全部完成：骨架、core 能力层、demand_roll_forward 模块、CLI/BAT/WorkBuddy 三条入口、双路径真实样例端到端、Code Auditor 两轮独立审计（均无 P0/P1）。
 
-`core/` 目前为空目录（仅 `.gitkeep`）——`core/models.py` 属于 P1-0（Business Application Coder），本任务不创建。
+- 测试：`177 passed`（`python -m pytest tests\ -q --basetemp=%TEMP%\ctb_bt`）
+- 真实样例结果：PARTIAL / 写 218 格 / 零值跳过 1938 / 冲突 138 / 未更新 10
+- 文档：`docs/INSTALL.md`（安装运行）、`docs/USER_GUIDE.md`（操作）、`docs/BUSINESS_RULES.md`（业务规则）、`docs/TEST_REPORT.md`（测试报告）

@@ -38,6 +38,8 @@ pip install -r requirements.txt
 | `output/archive/failed_<run_id>/` | FAILED 运行的隔离产物 |
 | `runtime/state/idempotency.json` | 幂等记录 |
 
+相关文档：`BUSINESS_RULES.md`（业务规则）、`USER_GUIDE.md`（日常操作）、`TEST_REPORT.md`（测试报告）。
+
 原始 CTB 文件永远只读：写入走新文件，源文件字节不变（每次运行可用 `sha256sum` 前后比对自证）。
 
 ## 5. 运行测试时的坑（重要）
