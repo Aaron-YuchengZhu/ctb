@@ -117,6 +117,8 @@
 
 BAT 与 CLI 与 Skill 三处必须对同一状态给出一致的用户表述。
 
+> **v1.9 注（幂等只拦 SUCCESS）**：`REJECTED` 仅在**已有 SUCCESS 记录**时触发。上次为 `PARTIAL`/`FAILED` 时允许重跑，新记录 `retry_of` 指向首次运行。依据 `PROJECT_CHARTER.md` 第 126 行"对于失败、部分成功和人工处理后的重新执行，必须设计明确的恢复和重试机制"——PARTIAL 意味着还有冲突物料没处理，堵死重跑等于让人无法补救。见 ACCEPTANCE A4/A4b。
+
 ## 5. 幂等状态存储
 
 `runtime/state/idempotency.json`：

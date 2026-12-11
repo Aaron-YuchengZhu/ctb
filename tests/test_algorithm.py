@@ -125,6 +125,15 @@ def test_clear_old_positive_is_a_write_not_a_skip(counter):
     assert not any(z.material == "CLEAR_M" and z.week == "2026-12-14" for z in plan.zero_cells)
 
 
+def test_material_absent_from_input_keeps_history(counter):
+    """Input 完全缺席的物料保留历史值：不得清零写入（owner 裁决 2026-12-11）。"""
+    ctb, records = counter
+    plan = plan_roll_forward(ctb, records, RULES)
+    assert _write_for(plan, "ABSENT_M", "2026-12-14") is None
+    assert not any(w.material_id == "ABSENT_M" for w in plan.write_ops)
+    assert "ABSENT_M" in plan.untouched_materials
+
+
 def test_target_zero_current_zero_is_zero_cell(counter):
     ctb, records = counter
     plan = plan_roll_forward(ctb, records, RULES)

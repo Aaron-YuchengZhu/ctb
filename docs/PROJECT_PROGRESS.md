@@ -106,6 +106,14 @@
   - **安装步骤放 `docs/INSTALL.md`（Phase 4），不放 SKILL.md**；且必须标注"未经实机验证"——WorkBuddy Skill 安装路径从未验证，不得写成"安装后即可使用"。
   - **发现三处问题交 PD 处理**：① `docs/API_CONTRACTS.md` 是旧版（`week_key` 仍 `"2026-W03"`、`RunReport` 裸 `@dataclass`、缺 G-H 段），须用 master 单向覆盖；② **Phase 0 Git 仓库未建**（`git status` 报 not a repository），ACCEPTANCE B 第一条未过，且扩展性验证依赖 `git diff --stat core/`，须补建 + `.gitignore`；③ 项目根目录有 10 个测试残留目录（`pytest-cache-files-*`、`_pytest_*` 等），加 `.gitignore` 后清理，否则首次提交带入垃圾。
 
+- **P4-1 端到端已完成（2026-12-11，PD 报告）**：真实样例两条路径。BAT 双击 PARTIAL exit 1，写 218 / 零跳过 2708 / 冲突 142 / 未更新 10，期次 2026-12-07 derived；adapter 连跑两次均 PARTIAL 且第二次 `retry_of` 正确。A1/A2/A3 全 PASS（A2 做了三次对照：真实数据这轮 218 条 `old==new` 全等故单看不成立，另补"夹具 +5 格 +777"验证落点精确、白名单外 0 格）。A4 见下条裁决。
+- **A4 口径裁决（PA，2026-12-11）**：PD 提"PARTIAL 连跑是 exit 1 不是 exit 2，是否改契约"。**维持现实现，改验收表述**。理由：owner 纲领第 126 行明写"对于失败、部分成功和人工处理后的重新执行，必须设计明确的恢复和重试机制"——PARTIAL 堵死重跑等于让人无法补救；且 PARTIAL 意味着有冲突物料没处理，重跑是正当补救。故 A4 限定为"**存在 SUCCESS 记录时**第二次 exit=2"，新增 **A4b** 覆盖 PARTIAL/FAILED 可重跑且 `retry_of` 链正确。契约不改。
+- **缺失物料语义裁决（PA，2026-12-11，契约 v1.9）**：PD 发现"Input 完全缺席的物料，若可写区有非零历史值会被清零"，并认为这是需 owner 定的业务决策。**PA 判定这不是待定问题——`PROJECT_CHARTER.md` 规则三已明写"原有需求全部保持不变，不清零、不调整"**，是 owner 下达的纲领。这是实现缺陷（`plan_roll_forward()` 循环范围写成全部 `ctb_materials`），不是契约缺口。
+  - 修复：循环范围改 `ctb.materials & input_materials`；缺席物料只进 `untouched_materials`，不产 `WriteOp`/`ZeroCell`/`Conflict`。
+  - 新增 §1.8.2.1 明确区分"物料缺席"（整块跳过）与"某周无值"（按 0 计）。
+  - 连带：`LOCKED_WEEK_TARGET` 应从 142 回到 138（4 条差额正是两个缺席物料 303030700113/119 在锁定周的历史值）。
+  - 已实测确认真实数据里 10 个缺席物料可写区历史值全为 0，故本次未触发；**但这只是数据巧合，测试必须构造非零情形**（ACCEPTANCE C2 已加）。
+
 ---
 
 ## 变更记录
@@ -118,5 +126,6 @@
 | 2026-12-11 | v1.4：G-A `CtbParseConfig` 内嵌 `demand_marker`/`lock_rule`（无 None 默认）；G-B `--period` 降为可选 + `period_source` | PA | 待 owner |
 | 2026-12-11 | v1.5：G-C `processor.run(period=None)`；期次推导下沉 `core.derive_period()`；数据流加第 0 步 | PA | 待 owner |
 | 2026-12-11 | v1.6：Q3 已解（逐周前移，可写区 2156 格 100% 验证）；Q1 改配置权威 + 结构守卫；P1-5 解锁 | PA | 待 owner |
+| 2026-12-11 | v1.9：缺失物料整块跳过（charter 规则三）；区分"物料缺席"与"某周无值"；`LOCKED_WEEK_TARGET` 应为 138；A4 限定 SUCCESS、新增 A4b | PA | 待 owner |
 
 > 注：`PROJECT_CHARTER.md` 为 owner 纲领原文固化，其中目录树写作 `modules/.../models.py`。**以 `ARCHITECTURE.md` v1.1 为准**（`core/models.py`），纲领正文不改。

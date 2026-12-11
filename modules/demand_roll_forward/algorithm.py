@@ -171,6 +171,11 @@ def plan_roll_forward(
                                 week=t_key,
                             )
                         )
+                elif mid not in input_materials:
+                    # 本次 Input 完全没有该物料的行：缺席表示「无数据」，不是
+                    # 「显式零需求」，不得把它在可写区的历史值清零。
+                    # (owner 裁决 2026-12-11，item 35)
+                    continue
                 else:
                     # target != 0, or target == 0 but current != 0 (a clear):
                     # both must produce a WriteOp, never a skip.
