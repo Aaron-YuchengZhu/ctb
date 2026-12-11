@@ -11,6 +11,7 @@
 | 真实样例端到端（BAT / adapter 两条路径） | 通过 |
 | 全局安全门槛 A1–A8 | 通过（A4 按 PA 裁决限定 SUCCESS） |
 | Code Auditor 独立审计（Phase 1 / Phase 2-3） | PASS / PASS WITH WARNINGS，均无 P0、无 P1 |
+| 扩展性验证（新增空模块骨架） | 通过：`git diff --stat core/` 为空，177 passed 不变 |
 | 已知未覆盖 | 真实 WorkBuddy 运行时穿透、BAT 有头桌面双击人工实测 |
 
 ## 2. 环境
@@ -88,14 +89,20 @@ python -m pytest tests\ -q --basetemp=C:\Users\<you>\AppData\Local\Temp\ctb_bt
 | 6 | `for /f` 带引号命令在中文/空格路径下取不到输出 | BAT 完全读不到配置 | 改重定向到临时 bat 再 `call` |
 | 7 | adapter state 用相对路径 | 幂等失效，两入口记录互不可见 | 改绝对路径，测试断言与 CLI 同一文件 |
 
-## 7. 未覆盖 / 已知限制
+## 7. 扩展性验证（ACCEPTANCE F 节）
+
+新建 `modules/_ext_probe/__init__.py`（纯 docstring 空模块）后复跑全量：`177 passed`，`git diff --stat core/` 为空（core 层零改动），验证完成后已删除该探针目录，工作区干净。
+
+结论：新增一个业务模块骨架不需要碰 `core/`，扩展路径成立。
+
+## 8. 未覆盖 / 已知限制
 
 1. **真实 WorkBuddy 运行时穿透**：`SKILL.md` 的行为约束与 adapter 返回值已测，但平台侧安装装载流程未实机验证（`INSTALL.md` 已标注）。
 2. **BAT 有头桌面双击**：自动化环境中运行的是 `cmd /c run_ctb.bat`，未做真人双击观察 `pause` 行为。
 3. **PyYAML 真机路径**：生产依赖 `PyYAML==6.0.2` 已锁定，但本机验证环境无该包，用 ruamel shim 顶替跑通。交付前在目标机 `pip install -r requirements.txt` 后应复跑一次全量。
 4. **只验证了单期 CTB**：多期次表结构一致性依赖 `_latest_sheet` 逻辑，未在多期并存的复杂表上做回归。
 
-## 8. 复现方式
+## 9. 复现方式
 
 ```bat
 cd /d F:\WorkSpace\XR项目部\ctb-processor
