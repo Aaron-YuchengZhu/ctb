@@ -40,8 +40,9 @@ def plan_roll_forward(
 
     ``records`` are aggregated per (material, Monday week) by the parser;
     duplicate weeks for a material are summed here too. Every CTB material is
-    visited (including those absent from Input, whose target is 0) so zero
-    cells stay auditable. A bad material yields a Conflict, never an abort.
+    visited so zero cells stay auditable, but a material with no Input row at
+    all is never cleared: absence means "no data", not "zero demand"
+    (owner ruling, 2026-12-11). A bad material yields a Conflict, never an abort.
     """
     week_sum: dict[tuple[str, str], float] = {}
     source_row: dict[tuple[str, str], int] = {}
