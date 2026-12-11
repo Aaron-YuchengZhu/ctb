@@ -79,4 +79,4 @@ Python 3.11+，依赖见 `requirements.txt`（全部精确版本锁定）。安�
 
 - 测试：`177 passed`（`python -m pytest tests\ -q --basetemp=%TEMP%\ctb_bt`）
 - 真实样例结果：PARTIAL / 写 218 格 / 零值跳过 1938 / 冲突 138 / 未更新 10
-- 文档：`docs/INSTALL.md`（安装运行）、`docs/USER_GUIDE.md`（操作）、`docs/BUSINESS_RULES.md`（业务规则）、`docs/TEST_REPORT.md`（测试报告）
+- 文档：`docs/INSTALL.md`（安装运行）、`docs/USER_GUIDE.md`（操作）、`docs/BUSINESS_RULES.md`（业务规则）、`docs/TEST_REPORT.md`（测试报告）、`docs/E2E_REPORT.md`（端到端验收）

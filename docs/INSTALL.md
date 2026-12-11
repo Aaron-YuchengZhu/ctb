@@ -9,6 +9,8 @@ CTB Processor 一期。两条入口共用同一份 `core/` 源码：手动 BAT �
 | Python | 3.11 及以上（实测 3.14.6） |
 | 依赖 | `openpyxl==3.1.5`、`PyYAML==6.0.2`、`pytest==8.3.4`（见 `requirements.txt`，全部 `==`） |
 
+> `pytest` 只用于跑测试，不参与运行时。开发机实测用的是 9.2.0（升级不影响本工具；`requirements.txt` 仍锁 8.3.4 以保证可复现）。
+
 ```bat
 pip install -r requirements.txt
 ```
@@ -38,7 +40,7 @@ pip install -r requirements.txt
 | `output/archive/failed_<run_id>/` | FAILED 运行的隔离产物 |
 | `runtime/state/idempotency.json` | 幂等记录 |
 
-相关文档：`BUSINESS_RULES.md`（业务规则）、`USER_GUIDE.md`（日常操作）、`TEST_REPORT.md`（测试报告）。
+相关文档：`BUSINESS_RULES.md`（业务规则）、`USER_GUIDE.md`（日常操作）、`TEST_REPORT.md`（测试报告）、`E2E_REPORT.md`（真实样例端到端验收）。
 
 原始 CTB 文件永远只读：写入走新文件，源文件字节不变（每次运行可用 `sha256sum` 前后比对自证）。
 

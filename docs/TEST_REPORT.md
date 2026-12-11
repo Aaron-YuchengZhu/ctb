@@ -65,6 +65,8 @@ python -m pytest tests\ -q --basetemp=C:\Users\<you>\AppData\Local\Temp\ctb_bt
 
 ## 5. 全局安全门槛
 
+三次对照的实验记录（含夹具人为改值那一轮）见 `E2E_REPORT.md` §4.1。
+
 | 门槛 | 结论 | 证据 |
 |---|---|---|
 | A1 原始 CTB 字节不变 | PASS | 每次运行前后 `sha256sum` 完全一致 |

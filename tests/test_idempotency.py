@@ -4,8 +4,8 @@
 幂等判定门槛：命中成功 → exit 2（零落盘）；命中失败/部分成功 → 可重跑标 retry_of；
 失败输出 .tmp + os.replace 原子写，写失败不留半文件。
 
-所有临时文件都落在项目 output/ 下（沙箱对该目录可写），不依赖 pytest tmp_path
-的临时根（本机被 Windows 文件权限挡住）。
+所有临时文件都落在系统临时目录（tempfile.mkdtemp），不写项目 output/，也不依赖
+pytest tmp_path 的临时根（本机被 Windows 0o700 目录权限挡住）。
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import shutil
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -25,7 +26,7 @@ FIX_INPUT = ROOT / "tests" / "fixtures" / "input_sample.xlsx"
 FIX_CTB = ROOT / "tests" / "fixtures" / "ctb_sample.xlsx"
 PERIOD = "2026-W03"
 MODULE = "demand_roll_forward"
-_WORK = ROOT / "output" / "_test_idempotency_work"
+_WORK = Path(tempfile.mkdtemp(prefix="ctb_idem_test_"))
 
 
 @pytest.fixture(autouse=True)
