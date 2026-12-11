@@ -161,8 +161,9 @@ def _latest_sheet(wb, config: CtbParseConfig):
             weeks = _week_columns(ws, config.header_row, config.material_col + 1, config.week_header_format)
         except CTBParseError:
             continue
-        if best is None or weeks[0][1] > best[1]:
-            best = (ws.title, weeks[0][1])
+        last = max(m for _, m, _ in weeks)
+        if best is None or last > best[1]:
+            best = (ws.title, last)
     if best is None:
         raise CTBParseError("no sheet with a recognizable week header")
     return best[0]

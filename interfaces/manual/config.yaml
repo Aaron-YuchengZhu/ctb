@@ -1,5 +1,6 @@
 # 双击运行时使用；改这里的路径即可，不需要改 bat
-ctb_path: "F:\\WorkSpace\\XR项目部\\CTB 12.3.xlsx"
-input_path: "F:\\WorkSpace\\XR项目部\\要货计划回复 12.7.xlsx"
+# 均为单反斜杠的 Windows 绝对路径，整串用双引号包住，路径里可以有中文和空格
+ctb_path: 'F:\WorkSpace\XR项目部\要货计划回复 12.7.xlsx\Conant CTB Reveiw --20260828-Conant12.9.xlsx'
+input_path: 'F:\WorkSpace\XR项目部\要货计划回复 12.7.xlsx\要货计划回复 12.7.xlsx'
 # 可留空：留空则由 Input 自动推导期次
-period: ""
+period: ''

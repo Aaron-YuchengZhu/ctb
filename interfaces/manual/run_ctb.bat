@@ -27,17 +27,22 @@ if errorlevel 1 (
     exit /b 4
 )
 
-rem --- 3. 从 config.yaml 读取业务参数（_read_config 输出 SET 行，直接执行）---
-echo 正在读取配置: interfaces\manual\config.yaml
-for /f "usebackq delims=" %%L in (`"%PY%" "interfaces\manual\_read_config.py" "interfaces\manual\config.yaml" 2^>nul`) do %%L
-
-if not defined CTB_PATH (
-    echo 配置读取失败，请检查 interfaces\manual\config.yaml 是否填写了 ctb_path。
+rem --- 3. 从 config.yaml 读取业务参数 ---
+rem _read_config.py 输出若干 SET 行；写进临时 bat 再 call，
+rem 避免 for /f 里带引号的命令在中文/空格路径下取不到输出。
+set "CFG_BAT=%TEMP%\ctb_cfg_%RANDOM%%RANDOM%.bat"
+"%PY%" "interfaces\manual\_read_config.py" "interfaces\manual\config.yaml" > "%CFG_BAT%" 2>nul
+if errorlevel 1 (
+    echo 配置读取失败，请检查 interfaces\manual\config.yaml 是否完整、依赖是否装好。
+    if exist "%CFG_BAT%" del "%CFG_BAT%" >nul 2>&1
     pause
     exit /b 3
 )
-if "%CTB_PATH%"=="" (
-    echo config.yaml 中 ctb_path 为空，请先填写 CTB 工作簿路径。
+call "%CFG_BAT%"
+if exist "%CFG_BAT%" del "%CFG_BAT%" >nul 2>&1
+
+if not defined CTB_PATH (
+    echo 配置读取失败，请检查 interfaces\manual\config.yaml 是否填写了 ctb_path。
     pause
     exit /b 3
 )

@@ -359,3 +359,47 @@ def test_snapshot_matches_live_parser():
     assert len(snapshot["ctb"]["materials"]) == len(ctb.materials)
     assert len(snapshot["input_records"]) == len(records)
     assert snapshot["derived_period"] == "2026-12-07"
+
+
+# ------------------------------ P4-0: latest sheet selection ------------------------------
+
+def _add_ctb_sheet(wb, title: str, last_date: datetime, *, first=datetime(2026, 8, 31)):
+    """One CTB-shaped sheet: identical first week, week headers ending at last_date."""
+    ws = wb.create_sheet(title)
+    ws.cell(2, 5, "GTK P/N")
+    col, d = 30, first
+    while True:
+        ws.cell(2, col, d)
+        if d >= last_date:
+            break
+        col, d = col + 1, d + timedelta(days=7)
+    ws.cell(3, 5, "MAT-X")
+    ws.cell(3, 29, "Demand")
+    ws.cell(3, 30, 10)
+    return ws
+
+
+def _multi_sheet_wb(path: Path):
+    """First worksheet is an old period; the newest (max last week) sits in the middle."""
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    _add_ctb_sheet(wb, "CTB 9.21", datetime(2027, 6, 28))
+    _add_ctb_sheet(wb, "CTB 12.3", datetime(2028, 5, 29))
+    _add_ctb_sheet(wb, "CTB 11.2", datetime(2028, 4, 17))
+    wb.save(path)
+    return path
+
+
+def test_latest_sheet_picks_max_last_week(tmp_path):
+    p = _multi_sheet_wb(tmp_path / "multi.xlsx")
+    assert load_ctb(p, ctb_config()).sheet_name == "CTB 12.3"
+
+
+def test_latest_sheet_is_not_first_worksheet(tmp_path):
+    p = _multi_sheet_wb(tmp_path / "multi.xlsx")
+    assert load_ctb(p, ctb_config()).sheet_name != "CTB 9.21"
+
+
+def test_explicit_sheet_name_overrides_latest(tmp_path):
+    p = _multi_sheet_wb(tmp_path / "multi.xlsx")
+    assert load_ctb(p, ctb_config(sheet_name="CTB 9.21")).sheet_name == "CTB 9.21"
