@@ -7,7 +7,8 @@ unwritable-output handling.
 from __future__ import annotations
 
 import json
-import uuid
+import shutil
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -25,11 +26,11 @@ PERIOD = "2026-12-07"
 
 @pytest.fixture
 def tmp_path():
-    base = ROOT / "output" / "_processor_test_tmp"
-    base.mkdir(exist_ok=True)
-    d = base / ("case-" + uuid.uuid4().hex[:8])
-    d.mkdir()
-    return d
+    # 不写进 output/（那是真实产物目录）；mkdtemp 用默认权限，
+    # 因为 pytest 自带 tmp_path 建的是 0o700 目录，部分沙箱会拒绝写入。
+    d = Path(tempfile.mkdtemp(prefix="ctb_proc_"))
+    yield d
+    shutil.rmtree(d, ignore_errors=True)
 
 
 def _run(tmp_path, **kw):

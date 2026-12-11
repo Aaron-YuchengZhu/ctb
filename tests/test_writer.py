@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import hashlib
+import shutil
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -21,15 +23,13 @@ SHEET = "CTB 12.3"
 
 
 # Local tmp_path: pytest's built-in creates dirs with mode=0o700, which the
-# workspace-write sandbox denies writes into. Default-mode dirs work everywhere.
+# workspace-write sandbox denies writes into. mkdtemp uses default mode and
+# lands in the system temp dir, never in output/ (that is real output).
 @pytest.fixture
 def tmp_path():
-    base = Path(__file__).resolve().parent.parent / "output" / "_writer_test_tmp"
-    base.mkdir(exist_ok=True)
-    import uuid
-    d = base / ("case-" + uuid.uuid4().hex[:8])
-    d.mkdir()
-    return d
+    d = Path(tempfile.mkdtemp(prefix="ctb_writer_"))
+    yield d
+    shutil.rmtree(d, ignore_errors=True)
 
 
 def make_plan(ops=(), zeros=()) -> RollForwardPlan:
