@@ -1,8 +1,13 @@
-"""Shared data structures for CTB Processor (contract v1.8, §1.1–§1.9).
+"""Shared data structures for CTB Processor (contract v1.10, §1.1–§1.9).
 
 Pure data carriers only: no methods, no @property, no validation, no derived
 logic. Field names, order and annotations mirror API_CONTRACTS.md verbatim.
 All classes are frozen except CtbModel, which needs mutable containers.
+
+v1.10 fields frozen in one shot by PD (G1): new fields carry defaults and sit
+at the end of each field list so existing positional construction stays valid.
+RollForwardRules has NO lock_mode field (G2): lock mode has one source of
+truth, LockBoundaryRule.mode -> CtbModel.lock_mode -> RunReport.lock_mode.
 """
 
 from __future__ import annotations
@@ -37,6 +42,8 @@ class CtbModel:
     header_row: int
     material_col: int
     warnings: list[str]
+    writable_from: str = ""   # v1.10 §2.6.1：本次生效可写起点；parser 带入
+    lock_mode: str = ""       # v1.10 §2.6.1：LockBoundaryRule.mode 唯一真值的载体
 
 
 # §1.4 Input 记录
@@ -108,6 +115,9 @@ class RunReport:
     validation_errors: list[str]
     started_at: str
     finished_at: str
+    writable_from: str = ""             # v1.10 §2.6.1：本次生效可写起点（ISO 周一）
+    lock_mode: str = ""                 # v1.10 §2.6.1：来自 LockBoundaryRule.mode（唯一真值）
+    base_path_used: str | None = None   # v1.10 §2.6.1：实际读取的 CTB 基线；None=源母本
 
 
 # §1.8 配置与规则对象
@@ -119,6 +129,7 @@ class CtbParseConfig:
     week_header_format: str
     demand_marker: DemandMarker
     lock_rule: LockBoundaryRule
+    period: str | None = None   # v1.10 G3：本期期次（ISO 周一）；derive_from_today 必需，默认 None 不破坏两参构造
 
 
 @dataclass(frozen=True)
@@ -130,11 +141,13 @@ class DemandMarker:
 
 @dataclass(frozen=True)
 class LockBoundaryRule:
-    # mode 的权威取值固定为 "config_date_with_structural_guard"（契约 v1.8 G-D）；
-    # 不含 "config_date" 别名；无默认值，由 P1-7 的配置层显式构造并校验。
+    # mode 权威取值（v1.10 扩为两个）：
+    #   "config_date_with_structural_guard"（默认，一期行为）
+    #   "derive_from_today"（定期更新；日期由 parser 依 period+today 推导）
+    # 无默认值、无别名，由配置层显式构造并校验。
     mode: str
-    locked_through: str
-    writable_from: str
+    locked_through: str | None   # v1.10：config_date_* 下必填；derive_from_today 下为 None
+    writable_from: str | None    # v1.10：同上
     on_missing: str
 
 
@@ -159,6 +172,9 @@ class RollForwardRules:
     allow_zero_write: bool
     require_integer: bool
     take_type: str
+    scope: str = "input_present_only"   # v1.10：只算 Input 存在的 (物料,周)；旧值 all_ctb_weeks 保留可配
+    # v1.10 G2：不新增 lock_mode 字段。锁边界唯一真值=LockBoundaryRule.mode，
+    # 经 CtbModel.lock_mode -> RunReport.lock_mode -> adapter 透出，全仓一处判定。
 
 
 # §1.9 幂等记录

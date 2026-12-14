@@ -1,7 +1,14 @@
 # CTB Processor — 接口契约
 
-> 版本：**v1.9**（2026-12-11，新增 §1.8.2.1 缺失物料整块跳过）｜维护人：Product Architect｜上位：`PROJECT_CHARTER.md`、`ARCHITECTURE.md`
+> 版本：**v1.10**（2026-12-14，定期更新：写入范围限定 + 锁边界按当日推导 + 交付副本作基线）｜维护人：Product Architect｜上位：`PROJECT_CHARTER.md`、`ARCHITECTURE.md`
 > 规则：本文件是模块间唯一契约来源。任何实现与本文件不符，以实现方为缺陷方。变更须 PA 批准并升版本。
+>
+> **v1.10 变更（owner 2026-12-14 裁决「先改核心，再开定时」）**：
+> - **§1.8.2 规则 3 修正（破坏性，必改）**：原「物料出现但某周无数据 → 按 0 计」改为「**Input 未给出该 (物料,周) → 该周不参与计算，不写**」。原规则在 Input 只覆盖 N 周时，会把未覆盖的可写周按 0 写入清零（实测 5 周输入 → 51 格未来周被清零，涉及 18 个周；1 周输入 → 14 个写入全是清零）。owner 定稿：「发来 5 周更新 5 周，发来 1 周更新 1 周」。
+> - **§1.8.4 新增 锁边界按当日推导（`derive_from_today`）**：`writable_from = max(period + 7, 今日所在周一)`，`locked_through = writable_from - 7`。原「固定 2026-12-14 即可」只在首次运行当天成立；时间前移后已发货周仍被当可写，会覆盖已发货数据，违反 owner「已发货则不处理」。
+> - **§1.8.5 新增 交付副本作基线（累积语义）**：`processor.run` 增可选 `base_path`；定时模式下基线 = 上一批交付副本，源 CTB 只在首次使用。原「每批只读源 CTB」会丢失上周写入。
+> - **§2.7 `processor.run` 增 `base_path`**、**§2.9 adapter 增 `base_path`**、**§2.10 新增 `interfaces.workbuddy.periodic_run` 契约**。
+> - 兼容性：`plan_roll_forward` 签名不变；`RollForwardRules` 增 `scope` 与 `lock_mode` 两个**带默认值**的字段（§4 允许）。
 >
 > **v1.9 变更**：
 > - 新增 §1.8.2.1：区分"物料缺席"（整块跳过，charter 规则三）与"某周无值"（按 0 计）。`plan_roll_forward()` 的循环范围改为 `ctb_materials & input_materials`。
@@ -155,6 +162,9 @@ class CtbParseConfig:
     week_header_format: str             # 默认 "%Y-%m-%d"（周一日期，非 ISO 周号）
     demand_marker: DemandMarker         # 必须显式给出，无默认 None（G-A 裁决）
     lock_rule: LockBoundaryRule         # 必须显式给出（G-A 裁决）
+    period: str | None = None           # v1.10 G3：本期期次（ISO 周一），derive_from_today 必需
+                                        #   None 时 derive_from_today → InvalidInputError
+                                        #   有默认值，不破坏既有构造与测试（§4 兼容性）
     # 注意：不再有独立 demand_label 字段，标签值只在 DemandMarker.value 一处定义，
     # 避免两个真值来源。
 
@@ -179,10 +189,13 @@ class LockBoundaryRule:
     结论：业务事实（已发货到哪天）只有 owner 知道，权威值必须来自配置；
     表结构只用来在启动时兜底，防止配置把边界写得比结构证据更靠左。
     """
-    mode: str                           # 固定 "config_date_with_structural_guard"
-    locked_through: str                 # 含，默认 "2026-12-07"；此日及更早的周列一律不写
-    writable_from: str                  # 默认 "2026-12-14"；此日及更晚的周列可写
+    mode: str                           # "config_date_with_structural_guard"（默认，一期行为）
+                                        # | "derive_from_today"（v1.10 定期更新，见 §1.8.4）
+    locked_through: str | None          # config_date_* 下必填；derive_from_today 下必须为 None
+    writable_from: str | None           # 同上
     on_missing: str                     # 默认 "reject"：配置缺失/格式错 → INVALID_INPUT
+    # v1.10：mode="derive_from_today" 时两个日期由 parser 推导，
+    #   writable_from = max(period + 7, today 所在周一)；locked_through = writable_from - 7
     # 启动期守卫（parser 内执行，不是配置项）：
     #   structural_boundary = max(每物料 Demand 行 first_literal)   # 实测 = 2026-12-07
     #   若 writable_from < structural_boundary → INVALID_INPUT，拒绝执行
@@ -210,6 +223,12 @@ class RollForwardRules:
     allow_zero_write: bool              # 定稿 False（v1.7：target==0 且原值==0 时跳过写）
     require_integer: bool               # 默认 True（Q8：实测 3028 格全为 int）
     take_type: str                      # 默认 "要货"：Input 类型列只取该值
+    scope: str                          # v1.10 新增，默认 "input_present_only"：
+                                        #   只对 Input 里实际存在的 (物料,周) 对计算（§1.8.2）
+                                        #   旧值 "all_ctb_weeks" 保留可配，但默认关闭（会清零未覆盖周）
+    # v1.10 G2 裁决：**不新增 lock_mode 字段**。锁边界来源只有一处真值：
+    #   LockBoundaryRule.mode（已解析值），经 CtbModel 带到 RunReport.lock_mode 供展示。
+    #   不在 RollForwardRules 里再存一份，避免双真值源。
 ```
 
 **`RollForwardRules` 的 Q3 说明（v1.6 已解，不再是占位）**：见下 §1.8.2。`plan_roll_forward()` 从"必须抛 `NotImplementedError`"改为按 §1.8.2 实现。早期 5 个被证伪的候选规则保留在 `SAMPLE_ANALYSIS.md §8` 作为反例档案。
@@ -222,14 +241,14 @@ owner 口述（item 8，2026-12-11）与真实数据双向验证后，规则如�
 
 1. Input 只取 `类型 == "要货"` 的行（第 28 列）；`回复` 仅作对照不入写路径；`差异` 忽略。
 2. 日粒度网格（第 35..164 列，表头为日期）按 **周一为周起点** 聚合：`week_sum[m][W] = Σ 该物料落在 [W, W+6] 的日值`。
-3. **物料出现在 Input 中、但某周没有数据** → 该周按 0 计。**没有数据就是没有需求**（owner 原话），不做"保持原值"特例。
+3. **v1.10 修正（推翻 v1.6 原规则）**：原「物料出现在 Input 中、但某周没有数据 → 该周按 0 计」**作废**。现规则：**Input 未给出数据的 (物料, 周) 一律不参与计算、不写入**。理由：定期更新场景下 Input 只覆盖若干周（owner：「可能一周也可能多周，不确定」），按 0 计会把未覆盖的未来周清零 —— 实测 5 周输入清零 51 格（涉及 18 个周）、1 周输入 14 个写入全是清零。真正"要求归零"由 Input 里**显式写 0** 表达（产 `qty=0` 记录），与"没提到"（无记录）天然区分。
 4. **物料整体未出现在 Input 中** → **整块跳过，不参与任何周的计算**。这是 `PROJECT_CHARTER.md` 规则三的硬约束："CTB 中该物料原有需求全部保持不变，不清零、不调整"。见下方 §1.8.2.1。
 
 **写入规约**
 
 ```
-对每个物料 m（仅限 Input 中出现的物料；未出现的整块跳过，见 §1.8.2.1），
-对每个周 W（W 取 Input 日网格覆盖到的周一）：
+对每个 (物料 m, 周 W) 满足 week_sum 中存在该键（v1.10：只有 Input 明确给出数据的
+物料-周组合才参与计算；未给出的组合一律不动，不是按 0 算）：
     目标列 = W - 7 天            # 本周数据写到前一周列，因为发货要提前
     目标值 = week_sum[m][W]
     现值   = CTB[demand_row[m], 目标列]
@@ -243,6 +262,12 @@ owner 口述（item 8，2026-12-11）与真实数据双向验证后，规则如�
     否则:
         → WriteOp(sheet, demand_row[m], 目标列, 目标值)
 ```
+
+**v1.10 关键差别**：循环范围从"每个物料 × 每个 CTB 周"收缩为"**Input 记录里实际存在的 (物料, 周) 对**"。这样：
+- Input 只给 1 周 → 只写那 1 周前移后的一列，其余周一格不动；
+- Input 给 10 周 → 写 10 列，其余不动；
+- Input 某物料某周**显式填 0** → 记录存在、值为 0 → 按零值策略（现值非 0 则写入清零，现值 0 则记 ZeroCell）。这是"显式要求归零"与"本次没提到"的唯一区分手段，`load_input` 已天然区分（空格不产记录，写 0 产记录）。
+- **数值等价性已验证**：真实样例全量输入下，新循环产生的写入集合与旧实现**逐条相同**（218 条完全一致，见 §1.8.2.2）。所以这是纯收窄，不改变全量输入的正确结果。
 
 ### 1.8.2.1 缺失物料 vs 缺失周值（v1.9 定稿，两个不同概念）
 
@@ -268,6 +293,35 @@ owner 口述（item 8，2026-12-11）与真实数据双向验证后，规则如�
 **实测（v1.9 核对）**：真实样例 10 个缺席物料，可写区历史值全为 0，故本次未触发；`write_ops on absent materials = 0` 已在实现中确认。但这是数据巧合，不是设计保证 —— 测试必须构造非零情形。
 
 **副作用说明**：`LOCKED_WEEK_TARGET` 实测 142 条，而契约 §1.8.2 表格写 138。差额 4 条来自两个缺席物料（303030700113 / 303030700119）在锁定周有历史值、按"缺席=0"算出的差异。修成本节语义后，缺席物料不再参与计算，条数应回到 **138**。
+
+### 1.8.2.2 v1.10 收窄的等价性证据（真实样例实测）
+
+| 输入覆盖 | 旧实现写入 | 旧实现其中"清零" | 新实现写入 | 新实现清零 |
+|---|---|---|---|---|
+| 1 周 | 14 | **14（全清零）** | 0 | 0 |
+| 5 周 | 66 | **51（18 个未来周被抹）** | 15 | 0 |
+| 10 周 | 169 | **122** | 47 | 0 |
+| 35 周全量 | 218 | 0 | 218 | 0 |
+
+- 全量输入下新旧写入集合**逐条相同**（218 条完全一致，`(物料, 周, 值)` 三元组集合相等）——所以这不是行为变更，是**把未覆盖周从"按 0 写"改成"不动"**。
+- 1 周输入新实现写 0 条，是因为该周前移目标 2026-11-30 落在锁定区（已发货），符合预期，不是 bug。
+- 真实样例里 Input **没有任何显式 0**（0 条 `qty==0` 记录），所以「显式归零」路径只能靠构造 fixture 验证，不能靠真实样例。
+
+**计数口径随之变化（必须写进验收，否则会被误判为回归）**：
+
+| 指标 | v1.9（全 CTB 周） | v1.10（仅 Input 存在对） | 原因 |
+|---|---|---|---|
+| 写入 | 218 | **218** | 完全相同 |
+| `LOCKED_WEEK_TARGET` | 138 | **0** | 138 条全部来自「未覆盖周按 0 ≠ 现值」，那些周现在不参与计算 |
+| 零值跳过 | 1938 | **0** | 同上，`target==0 且 cur==0` 的格子全在未覆盖周 |
+| 未更新物料 | 10 | **10** | 缺席物料规则不变 |
+
+结论：**v1.9 的 138/1938 不是业务事实，是「未覆盖周按 0 计」的副作用**。v1.10 之后，冲突只在「Input 明确给出了与已发货历史矛盾的值」时出现 —— 这才是 owner 要的语义。验收标准同步改为 218/0/0/10。
+
+**验收必须包含的反例（v1.10 新增）**：
+1. 只覆盖 5 周的 Input → 断言未覆盖的可写周**零写入**（旧实现会写 51 条清零，必须测出）。
+2. Input 某物料某周**显式写 0** 且 CTB 该目标格现值非 0 → 断言**产生 WriteOp 清零**（显式归零仍生效）。
+3. Input 某物料某周**没有记录** 且 CTB 该目标格现值非 0 → 断言**无 WriteOp**（没提到 ≠ 归零）。
 
 **G-E 定稿（v1.8）：锁定区冲突只在"真要改历史数据"时才记。** `LOCKED_WEEK_TARGET` 是给操作员看的告警，含义是"这次运行本会覆盖已发货数据，我拦住了"。若目标值与现值相同（或两者都是 0），拦下来没有任何信息量 —— 记 420 条会把真正危险的 138 条淹掉。**判定依据是"目标值 != 现值"，不是"落在锁定区"。**
 
@@ -327,6 +381,64 @@ owner 明确："之后的要货可能也会有提前发货，需要问用户一�
 **定稿**：权威边界来自配置 `writable_from`，表结构只做启动期兜底守卫（见 §1.8 的 `LockBoundaryRule`）。
 
 **踩坑记录（写给实现者）**：`openpyxl.load_workbook(data_only=True)` 返回的是公式的**缓存值**，看起来像字面量数字。用 `data_only=True` 统计"哪些格是公式"会得到 `可写区公式 = 0` 的错误结论，因为缓存值把公式全掩盖了。**凡是要判断"这格是不是公式"，必须 `data_only=False`。** 而判断"这格当前显示什么值"才用 `data_only=True`。
+
+### 1.8.4 锁边界按当日推导（v1.10 新增，owner 裁决）
+
+**问题**：`config.yaml` 的 `locked_through: 2026-12-07` / `writable_from: 2026-12-14` 是写死的。定期更新时每周往前跑，但这两值不动 → 已发货的周（12-14、12-21…）仍被判为可写 → 新需求覆盖已发货数据，违反 owner「已发货则不处理」。反过来若手工改配置，就是每次运行都要人改，正是要消灭的人工步骤。
+
+**裁决**：新增锁模式 `derive_from_today`，与既有 `config_date_with_structural_guard` 并存（**默认仍是后者**，保证一期行为不变、旧测试不受影响）。
+
+```yaml
+excel:
+  lock_rule:
+    mode: derive_from_today        # 新增可选值；不写则默认 config_date_with_structural_guard
+    locked_through: null           # derive_from_today 下必须为 null（不读配置日期）
+    writable_from: null
+    on_missing: reject
+```
+
+**推导公式（parser 内，`_lock_dates`）**：
+
+```
+period_floor  = period + 7 天        # Input 期次所在周的下一周（本期数据最早可落点）
+today_monday  = 今天所在周的周一
+writable_from = max(period_floor, today_monday)
+locked_through = writable_from - 7 天
+```
+
+- 为什么是 `max` 而不是只取 `today_monday`：Input 期次可能比今天晚（提前给数），此时 `period_floor` 更晚，取大者既满足"已发货不写"，也满足"期次之后的周才可写"。
+- 为什么是 `period + 7` 而不是 `period`：算法是 `目标列 = 源周 - 7`，期次所在周的数据落点是 `period - 7`，已发货；所以本期可写起点必然是 `period + 7`。
+- `today` 必须可注入，否则测试无法确定性断言。**签名（v1.10 G3 裁决）**：
+
+```python
+def _lock_dates(config: CtbParseConfig, today: str | None = None) -> tuple[date, date]
+def load_ctb(path, config: CtbParseConfig, *, today: str | None = None) -> CtbModel
+```
+
+  - `period` 来自 `CtbParseConfig.period`（**不新增 load_ctb 位置参数**，保持既有两参调用点与 G-A 契约）。
+  - `today` 是运行时钟，不是配置，因此用 `load_ctb` 的 keyword-only 参数，`None` → `date.today()`。
+  - `mode=derive_from_today` 且 `config.period is None` → `InvalidInputError`（不猜期次）。
+  - `mode=config_date_with_structural_guard` 时 `config.period` 被忽略，`today` 也被忽略。
+  - **推导留在 parser 内**（符合 §1.8.4 文字），不搬到 processor。processor 只负责把 `eff_period` 与 `today` 透传进去。
+- 结构守卫（`writable_from >= structural_boundary`）**继续生效**：推导值比结构边界更早时拒绝执行，与旧模式一致。
+
+**实测（真实样例，period=2026-12-07，today=2026-12-14）**：`writable_from = max(2026-12-14, 2026-12-14) = 2026-12-14`，与现配置**完全一致** → 全量输入仍是 218 写入、0 清零、0 冲突。**等价性成立**。
+
+**时间前移的验证**：today=2027-01-11 时 `writable_from = 2027-01-11`，全量输入写入从 218 降到 203 —— 15 条落在 2027-01-11 之前的写入被正确拦下（若仍用写死的 2026-12-14，这 15 条会覆盖已发货数据）。
+
+### 1.8.5 交付副本作基线（v1.10 新增，累积语义）
+
+**问题**：每批只读源 CTB。第一周写了 12-14 那列，第二周的源 CTB 还是老母本（没这列），于是第二周输出里 12-14 那列回到母本旧值 —— 累积丢失。
+
+**裁决（owner 选方案 A + 交付副本）**：
+
+- `processor.run` 增可选 `base_path`：**读基线用 `base_path`，写产物仍是新文件**；`base_path is None` 时退化为读 `ctb_path`（一期行为，完全兼容）。
+- 定时模式（`periodic_run`）传 `base_path = output/交付副本/CTB_最新已更新.xlsx`，**该文件不存在时**（首次运行）退化为源 CTB。
+- 幂等键仍用 **`ctb_path` 的 SHA256**（源母本身份），不是 `base_path` —— 否则每周交付副本一变，键就变，A4 重复执行保护失效。
+- 审计（A1/A2/A3）比对的是 **`base_path`（实际读取的基线）与新产物**，不是源母本。这一点必须写清，否则审计会误报"白名单外差异"。
+- 源母本 `ctb_path` 始终只读、字节不变（A1 继续对源母本断言）。
+
+**为什么不做 `--base` 链式增量的完整版**：`base_path` 已经实现"以上一批输出为基线"，与完整链式增量的业务效果一致，但不需要改幂等键语义、不需要新的冲突类型。owner 要求"这版本首先是完整实现，优化留后续迭代"，因此只做这一层。
 
 ### 1.8.1 PD 缺口裁决（v1.4）
 
@@ -463,6 +575,18 @@ def lookup(state_path, key) -> RunRecord | None
 def record(state_path, record: RunRecord) -> None      # 原子写
 ```
 
+### 2.6.1 `core.models.RunReport` v1.10 增字段（G2/G3 裁决）
+
+```python
+writable_from: str = ""          # 本次生效的可写起点（ISO 周一）；从 CtbModel 带入
+lock_mode: str = ""              # 实际使用的 LockBoundaryRule.mode（唯一真值，不另存配置）
+base_path_used: str | None = None  # 实际读取的 CTB 基线；None = 用的 ctb_path
+```
+
+- 三个字段都有默认值，满足 §4「增字段必须有默认值」，不破坏既有构造点。
+- **`lock_mode` 的唯一来源是 `LockBoundaryRule.mode`**：parser 解析时把它随 `CtbModel` 带出，processor 写进 `RunReport`，adapter 原样透出。任何地方都不得再自己判断一次 mode。
+- `CtbModel` 相应增 `writable_from: str`、`lock_mode: str` 两个字段（同样带默认值）。
+
 ### 2.7 `modules.demand_roll_forward.processor`（编排）
 
 ```python
@@ -475,10 +599,14 @@ def run(
     state_path: str | Path,
     force_rerun: bool = False,
     force_reason: str | None = None,
+    base_path: str | Path | None = None,   # v1.10：读基线；None = 读 ctb_path（一期行为）
+    today: str | None = None,              # v1.10：锁边界推导用的"今天"，None = date.today()
 ) -> RunReport
 ```
 
 - 唯一对外入口。CLI 与 adapter 都只调它，**都原样透传 `period`（可能是 `None`），不做任何推导**。
+- **`base_path`（v1.10，§1.8.5）**：`None` → 读 `ctb_path`；否则读 `base_path` 作为 CTB 基线。**写产物永远是新的 `output/` 文件**，不改基线。幂等键与 A1 审计仍针对 `ctb_path`（源母本）；A2/A3 审计比对 `base_path` 与实际产物。`base_path` 不存在时 → `InvalidInputError`（退出码 3），**不静默回退**（静默回退会掩盖"交付副本被误删"，导致累积丢失）。
+- **`today`（v1.10，§1.8.4）**：仅 `lock_rule.mode == "derive_from_today"` 时使用；`None` → `date.today()`。测试必须显式注入以获得确定性。
 - 内部按 `ARCHITECTURE.md` §3 的 10 步执行。
 - `force_rerun=True` 时 `force_reason` 必填，否则抛 `ValueError`。
 
@@ -520,6 +648,8 @@ def run_demand_roll_forward(
     ctb_path: str,
     input_path: str,
     period: str | None = None,      # None = 由 processor 推导（v1.5 G-C）
+    base_path: str | None = None,   # v1.10：交付副本作基线（§1.8.5）
+    today: str | None = None,       # v1.10：锁边界推导用的"今天"
     **kwargs,
 ) -> dict
 ```
@@ -539,7 +669,43 @@ def run_demand_roll_forward(
 ```
 
 - **绝不抛未捕获异常给 Skill**：全部转成 `status=FAILED` + `errors`。
+- **v1.10 字段只增不减**：`base_path_used`（实际读取的基线路径，`str`）与 `writable_from`（本次生效的可写起点，`str`）两个新键。Skill 必须念出 `writable_from` 与 `period`，让用户能核对"这批数据落在哪一周"。
 - `status` 与 `message` 必须与 CLI 同源（同一个 `RunReport`），不得各自编造。
+
+---
+
+### 2.10 `interfaces.workbuddy.periodic_run`（v1.10 定稿，定时模式入口）
+
+```python
+def locate_inputs(directory: str | Path) -> tuple[Path, Path]      # (ctb_path, input_path)
+def resolve_base(output_root: str | Path) -> Path | None           # v1.10 新增
+def deliver(result: dict, delivery_path: str | Path) -> str | None
+def main(argv: list[str]) -> int
+```
+
+- `locate_inputs`：目录下文件名含 `ctb`（不分大小写）的 `.xlsx` 恰好一份、含 `要货计划回复` 的恰好一份；排除 `~$` 临时文件。零份或多份 → `ValueError`（main 转 `INVALID_INPUT`，退出码 3），**不猜**。
+- `resolve_base`（v1.10）：`output/交付副本/CTB_最新已更新.xlsx` 存在则返回该路径，否则返回 `None`（首次运行，回退源母本）。**存在性只由它判断**，`processor.run` 拿到非 None 的 `base_path` 就不再做回退（见 §2.7）。
+- `deliver`：仅 `status in {SUCCESS, PARTIAL}` 时把 `output_file` 复制覆盖到交付副本路径，返回目标路径；其余状态返回 `None`，**不动交付副本**。
+- `main`：读目录 → `locate_inputs` → `resolve_base` → `run_demand_roll_forward(..., base_path=base, today=...)` → `deliver` → stdout 输出**恰好一行 JSON**：
+
+```json
+{"adapter_result": { ...adapter 的 13 个键... }, "delivery_path": "..." | null}
+```
+
+- 退出码沿用 §2.8/§4 五状态表（SUCCESS 0 / PARTIAL 1 / REJECTED 2 / INVALID_INPUT 3 / FAILED 4）。
+- 本模块**不实现任何业务逻辑**：不解析 Excel、不判断周、不算数，只做目录发现 + 基线选择 + 复制交付 + 输出转述。这是"不在 adapter 之外写 Excel 逻辑"的落地方式。
+- `main` 捕获所有异常转 `status=FAILED`（与 adapter 同约定），绝不把 traceback 抛给调用方。
+
+**目录约定（定时任务）**：
+
+| 路径 | 用途 |
+|---|---|
+| `<收件箱>/` | 每周放一份新 CTB + 一份要货回复，处理完人工移走 |
+| `output/processed/` | 每批产物，按 run_id 留档，**不删** |
+| `output/reports/<run_id>/` | changes/conflicts/untouched/report.md |
+| `output/交付副本/CTB_最新已更新.xlsx` | 固定交付副本，每次成功覆盖；下一批的基线 |
+
+**为什么产物不删、不在成品上加 tab**：加 tab 会破坏 A2/A3 的逐格比对与 run_id 可追溯；删产物会断掉 `retry_of` 链。交付副本只做"复制覆盖"，历史始终在 `output/processed/`。
 
 ---
 
@@ -558,10 +724,12 @@ excel:
     label_col_offset: -1      # 标签列 = 第一个周日期列 - 1（动态推导）
     value: "Demand"
     group_size: 3             # Demand/SP/Balance
-  lock_rule:                  # → core.models.LockBoundaryRule（v1.6：config_date + 结构守卫）
-    mode: config_date_with_structural_guard   # 唯一支持模式（见 §1.8.3）
+  lock_rule:                  # → core.models.LockBoundaryRule（v1.10 增 derive_from_today）
+    mode: config_date_with_structural_guard   # 默认；定期更新改 derive_from_today（见 §1.8.4）
     locked_through: "2026-12-07"   # 含：此日及更早的周列一律不写（已发货）
     writable_from: "2026-12-14"    # 此日及更晚的周列可写；必须 > locked_through
+    # mode: derive_from_today 时上面两键必须为 null，由 parser 按当日推导：
+    #   writable_from = max(period + 7, today 所在周一)；locked_through = writable_from - 7
     on_missing: reject        # 缺失/非法 → INVALID_INPUT，绝不"没配就当全可写"
 
 period:
@@ -583,12 +751,16 @@ roll_forward:
   allow_zero_write: false     # owner 定稿 v1.7：零值跳过（target==0 且原值==0 时不写）
   require_integer: true       # 已确认：3028 格全为 int
   take_type: "要货"           # 已确认：只取要货，回复作对照，差异忽略
+  scope: input_present_only   # v1.10 新增：只算 Input 里存在的 (物料,周) 对（见 §1.8.2）
+                              #   all_ctb_weeks = 旧行为（会清零未覆盖周，仅保留给回归对照）
 
 output:
   processed_dir: output/processed
   reports_dir: output/reports
   archive_dir: output/archive
   filename_template: "CTB_{period}_{run_id}.xlsx"
+  delivery_dir: output/交付副本          # v1.10：固定交付副本目录
+  delivery_name: "CTB_最新已更新.xlsx"   # v1.10：下一批的基线文件
 
 logging:
   level: INFO
@@ -631,3 +803,11 @@ logging:
 - [ ] Input 缺失的物料（实测 10 个）**整块跳过**：不产生 `WriteOp`/`ZeroCell`/`Conflict`，进 `untouched_materials`；循环范围是 `ctb.materials & input_materials`（v1.9 §1.8.2.1）
 - [ ] 缺席物料 + 可写区非零历史值 → 输出逐格未变（专门测试，不能只靠真实样例）
 - [ ] 真实样例 `LOCKED_WEEK_TARGET` 条数 = 138（v1.9）
+- [ ] **v1.10 收窄**：`plan_roll_forward` 只遍历 `week_sum` 中存在的 `(物料,周)` 键；全量输入下写入集合与 v1.9 逐条相同（218 条）
+- [ ] **v1.10 反例三条**：5 周输入不产生未覆盖周清零；显式 0 仍写清零；无记录不动（见 §1.8.2.2）
+- [ ] **v1.10 锁边界**：`mode=derive_from_today` 时 `writable_from=max(period+7, today周一)`，`today` 可注入；period=2026-12-07/today=2026-12-14 推出 2026-12-14（与旧配置等价）；today=2027-01-11 时写入从 218 降到 203
+- [ ] **v1.10 交付副本**：`base_path` 缺失 → `INVALID_INPUT`（不静默回退）；幂等键仍用 `ctb_path` 的 SHA256；A1 断言源母本字节不变、A2/A3 比对 `base_path` 与产物
+- [ ] **v1.10 定时入口**：`periodic_run.main` 只输出一行 JSON；目录零份/多份 → 退出码 3；`deliver` 只在 SUCCESS/PARTIAL 时覆盖交付副本
+- [ ] `config.yaml` 中 `lock_rule.mode` 不在枚举内时启动显式报错（v1.10 两个合法值）
+- [ ] **G2**：`RollForwardRules` **没有** `lock_mode` 字段；`RunReport.lock_mode` 的值来自 `LockBoundaryRule.mode`，全仓只有一处判定 mode 的代码
+- [ ] **G3**：`load_ctb` 仍可两参调用；`period` 来自 `CtbParseConfig.period`；`today` 是 keyword-only；`derive_from_today` + `period=None` → `InvalidInputError`

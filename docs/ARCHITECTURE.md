@@ -67,6 +67,9 @@
 
 ### 2.3 `interfaces/` — 运行入口适配（Automation Engineer 负责）
 
+> **v1.10 新增 `workbuddy/periodic_run.py`（定时模式入口）**：只做四件事 —— 目录里找 CTB 与要货回复（各恰好一份）、选基线（交付副本存在则用它）、调 adapter、成功后覆盖交付副本；输出一行 JSON 给调度方转述。**不含任何 Excel 解析或业务判断**，业务全在 core/modules。详见契约 §2.10。
+
+
 | 文件 | 职责 |
 |---|---|
 | `cli.py` | 命令行：`python -m interfaces.cli --ctb <path> --input <path> [--period <p>] [--force-rerun --reason <r>]`。负责参数解析、调用 processor、按约定格式打印结果、设置退出码。**零业务逻辑**。 |
@@ -89,7 +92,10 @@
 ```
 0. processor: period 为空 → core.ctb_parser.derive_period() 推导；非空 → 仍推导一次做一致性比对
    └─ 不一致 → InvalidInputError，exit 3，零落盘（v1.5 G-C）
+0b. processor(v1.10): base_path 非空 → 读 base_path 作 CTB 基线（定时模式=上一批交付副本）；
+    lock_rule.mode=derive_from_today → writable_from = max(period+7, today 所在周一)
 1. idempotency: 计算 SHA256(input), SHA256(ctb), 组合期次 → 查 state
+   （v1.10：SHA256 始终取 ctb_path 源母本，不取 base_path —— 否则每周键都变，A4 保护失效）
    ├─ 命中成功 → 拒绝，打印原输出路径，exit 2
    └─ 未命中/可重试 → 生成 run_id，继续
 2. parser: 解析 CTB → CtbModel(weeks, materials, demand_rows)
@@ -165,6 +171,21 @@ Phase 1 用 JSON 足够；若单文件超过 1 万条运行记录，再迁 SQLit
 3. 跑：`python -m interfaces.cli --feature ping --ctb <样例> --input <样例> --period TEST`。
 4. **判定"不影响"**：① `pytest tests/` 全绿，原有测试一条不改；② 原 `--feature demand_roll_forward`（默认）跑同一份样例，输出文件与扩展前**逐字节相同**；③ `core/` 下无任何文件被改动（`git diff --stat core/` 为空）。
 5. 验证后删除 `modules/ping/`，不留半成品。
+
+## 6.5 定期更新模式（v1.10）
+
+每周一次的运行形态，与"手动单次"共用同一套 core，只是入口和基线不同：
+
+| 环节 | 手动单次（一期） | 定期更新（v1.10） |
+|---|---|---|
+| 入口 | `interfaces.cli` / `run_ctb.bat` / Skill | `interfaces.workbuddy.periodic_run` |
+| CTB 基线 | 源母本 | `output/交付副本/CTB_最新已更新.xlsx`（不存在则源母本） |
+| 可写起点 | config 固定日期 | `max(period+7, 今天所在周一)` 动态推导 |
+| 写入范围 | 全 CTB 周（v1.9） | 仅 Input 实际给出的 `(物料,周)` 对 |
+| 交付 | 产物落在 `output/processed/` | 同左，另复制一份到交付副本供下周作基线 |
+| 调度 | 人工 | Windows 任务计划程序（推荐）或 WorkBuddy 定时 |
+
+**关键不变式**：源母本永远只读；产物永不删除；交付副本只在 SUCCESS/PARTIAL 时被覆盖。
 
 ## 7. 部署形态
 

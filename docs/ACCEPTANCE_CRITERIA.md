@@ -1,6 +1,6 @@
 # CTB Processor — 验收标准
 
-> 版本：v1.0｜维护人：Product Architect｜执行：Code Auditor 独立验收，PD 组织
+> 版本：v1.1（2026-12-14，CTB 定期更新 / 契约 v1.10）｜维护人：Product Architect｜执行：Code Auditor 独立验收，PD 组织
 > 规则：每条标准必须可被独立复跑验证。无证据不给 PASS。
 
 ---
@@ -57,21 +57,25 @@
 ### C2 算法（v1.6 Q3 已解，按 §1.8.2 实现）
 - [ ] **规则一 逐周前移**：`目标值 = Σ Input[m] 在 [W, W+6] 的「要货」日值`，`写入列 = W - 7 天`
 - [ ] **与真实样例逐格一致**：以 CTB 12.3 + 要货计划回复 12.7 为 fixture，可写区（> 2026-12-07）**2156 格全对，零误差**
-- [ ] 锁定区（<= 2026-12-07）**零写入**，产生 **138** 个 `LOCKED_WEEK_TARGET`（v1.8 G-E 口径：仅当 `目标值 != CTB 现值` 才记；落在锁定区但值相同的不记，不产生 420 条）
+- [ ] **v1.10 范围收窄**：`plan_roll_forward` 只遍历 Input 中实际存在的 `(物料, 周)` 对。真实样例全量输入下写入集合与 v1.9 **逐条相同（218 条，三元组集合相等）**
+- [ ] 锁定区（<= 2026-12-07）**零写入**。**v1.10 起真实样例的 `LOCKED_WEEK_TARGET` = 0**（v1.9 的 138 条全部来自「未覆盖周按 0 ≠ 现值」，那些周现在不参与计算；G-E 口径不变：仅当 `目标值 != 现值` 才记）
+- [ ] **v1.10 冲突只在「Input 明确给出与已发货历史矛盾的值」时产生**：构造一条 Input 记录，其前移目标落在锁定区且值 ≠ 现值 → 恰好 1 条 `LOCKED_WEEK_TARGET`
 - [ ] **锁定区不变式**：锁定区所有格子在输出文件中的值，与输入文件逐格相同（独立测试，不依赖 conflicts 计数）
 - [ ] `2026-11-30` 这一周（Input 首周 12-07 前移目标）整周不写；其中值与现值不同的记 `LOCKED_WEEK_TARGET`
 - [ ] **右边界**：Input 末周 2028-05-29 前移目标 2028-05-22 落在 CTB 周列范围内 → 正常写入，无 `WEEK_OUT_OF_RANGE`
 - [ ] **规则二 锁定周**：目标为锁定周 → 产生 `LOCKED_WEEK_TARGET`，该物料该周不写入
 - [ ] **规则三 缺失物料**（v1.9 强化）：Input 未覆盖的物料（实测 10 个），其所有周值在输出中与输入完全一致，且出现在 `untouched` 清单。**必须构造一个缺席物料、其可写区有非零历史值**，断言该物料整块逐格未变、不产生 `WriteOp`/`ZeroCell`/`Conflict`。只测真实样例的 10 个物料不够——它们可写区恰好全为 0，测不出"缺席即清零"这个 bug。
-- [ ] **`LOCKED_WEEK_TARGET` 条数 = 138**（v1.9）：真实样例跑出 142 说明缺席物料仍在参与计算。
+- [ ] **`LOCKED_WEEK_TARGET` 条数 = 0**（v1.10 修正 v1.9 的 138）：真实样例跑出非 0 说明「未覆盖周仍按 0 计」或「缺席物料仍在参与计算」。
 - [ ] **规则四 异常**：四类异常各产生对应 `Conflict`，批处理继续
 - [ ] 周聚合以**周一**为起点；跨年周（如 2027-12-27 覆盖 2028-01-02）按日归属，不按 ISO 周号
 - [ ] 算法确定性：同输入两次调用结果完全相同
 - [ ] `algorithm.py` 无文件 IO、无 openpyxl import（静态检查）
 - [ ] **`plan_roll_forward()` 不再抛 `NotImplementedError`**（v1.6），返回真实 `RollForwardPlan`
-- [ ] **零值跳过（v1.7）**：`target==0 且原值==0` 的 2708 格**不产生 `WriteOp`**，只写 218 个正数格
-- [ ] **零值跳过不丢证据**：`plan.zero_cells` 长度 2708，`RunReport.zero_skipped_count == 2708`
-- [ ] **反例护栏**：`target==0 但原值!=0`（旧正数需清零）**必须产生 `WriteOp`**，不得跳过（专门造一条 fixture 测）
+- [ ] **零值跳过（v1.7，v1.10 计数更新）**：`target==0 且原值==0` 的格子不产生 `WriteOp`。真实样例全量输入下 **`zero_skipped_count == 0`**（v1.9 的 1938 全是未覆盖周的副产物）
+- [ ] **反例护栏（v1.10 三条，必须各一条 fixture）**：
+  1. **未覆盖周不清零**：Input 只覆盖 5 周（真实样例截断），断言其余可写周**零 `WriteOp`**（v1.9 实现会写 51 条清零，此用例必须能测出该 bug）
+  2. **显式归零仍生效**：Input 某物料某周显式填 `0`、CTB 该目标格现值非 0 → **必须产生 `WriteOp` 写 0**
+  3. **没提到 ≠ 归零**：Input 某物料某周无记录、CTB 该目标格现值非 0 → **无 `WriteOp`**
 
 ### C3 写入
 - [ ] 白名单外坐标写入 → 抛 `WriteNotAllowedError`（单元测试直接调）
@@ -101,6 +105,19 @@
 - [ ] `run(period="<推导值>")` → `period_source == "cli"`，结果与不传时完全一致
 - [ ] `run(period="<不同值>")` → `InvalidInputError`，**零落盘**（断言 output 目录无新文件、state 无新记录）
 - [ ] CLI 与 adapter 对同一输入、同一 `period` 产出相同 `status`/`message`（同源验证）
+
+### C8 定期更新（v1.10 新增，契约 §1.8.4 / §1.8.5 / §2.10）
+- [ ] **锁边界按当日推导**：`lock_rule.mode=derive_from_today` 时 `writable_from = max(period+7, today 所在周一)`、`locked_through = writable_from - 7`；`today` 可注入（不注入时用 `date.today()`）
+- [ ] **等价性**：period=2026-12-07、today=2026-12-14 → 推导 `writable_from=2026-12-14`，与旧配置一致，真实样例仍 218 写入
+- [ ] **时间前移**：period=2026-12-07、today=2027-01-11 → `writable_from=2027-01-11`，写入从 218 降到 **203**（15 条被拦下，证明已发货周不会被覆盖）
+- [ ] **配置合法性**：`mode=derive_from_today` 时 `locked_through`/`writable_from` 必须为 `null`，给了日期 → `INVALID_INPUT`；`mode` 不在两个枚举内 → 启动报错
+- [ ] **交付副本作基线**：`base_path` 存在 → 读它；`base_path` 指定但不存在 → `INVALID_INPUT`（**不静默回退源母本**）
+- [ ] **累积不丢**：连续跑两批（第二批 base=第一批交付副本），断言第一批写入的列在第二批产物中**保持**（v1.9 会丢失，必须能测出）
+- [ ] **幂等键不受 base 影响**：`base_path` 不同但 `ctb_path` 相同时，幂等键相同（A4 保护仍生效）
+- [ ] **审计口径**：A1 断言 `ctb_path`（源母本）字节不变；A2/A3 比对 `base_path` 与产物（不比对源母本，否则误报）
+- [ ] **定时入口**：`periodic_run.main` stdout **只有一行 JSON**；目录里零份/多份 CTB 或要货回复 → 退出码 3 且不落盘
+- [ ] **交付副本只升不降**：`deliver` 仅在 SUCCESS/PARTIAL 覆盖交付副本；REJECTED/INVALID_INPUT/FAILED 时交付副本**字节不变**
+- [ ] **adapter 新字段**：`base_path_used`、`writable_from` 两个键存在且与本次实际使用值一致（字段只增不减）
 
 ### C6 失败路径
 - [ ] 输出路径不可写 → `FAILED`，不产生半成品正式输出
