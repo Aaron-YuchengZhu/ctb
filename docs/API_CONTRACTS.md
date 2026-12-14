@@ -8,7 +8,7 @@
 > - **§1.8.4 新增 锁边界按当日推导（`derive_from_today`）**：`writable_from = max(period + 7, 今日所在周一)`，`locked_through = writable_from - 7`。原「固定 2026-12-14 即可」只在首次运行当天成立；时间前移后已发货周仍被当可写，会覆盖已发货数据，违反 owner「已发货则不处理」。
 > - **§1.8.5 新增 交付副本作基线（累积语义）**：`processor.run` 增可选 `base_path`；定时模式下基线 = 上一批交付副本，源 CTB 只在首次使用。原「每批只读源 CTB」会丢失上周写入。
 > - **§2.7 `processor.run` 增 `base_path`**、**§2.9 adapter 增 `base_path`**、**§2.10 新增 `interfaces.workbuddy.periodic_run` 契约**。
-> - 兼容性：`plan_roll_forward` 签名不变；`RollForwardRules` 增 `scope` 与 `lock_mode` 两个**带默认值**的字段（§4 允许）。
+> - 兼容性：`plan_roll_forward` 签名不变；`RollForwardRules` 只增 `scope` 一个**带默认值**的字段（§4 允许）。**不新增 `lock_mode`**——锁边界唯一真值源是 `LockBoundaryRule.mode`，经 `CtbModel.lock_mode` → `RunReport.lock_mode` → adapter 透出（G2 裁决，见 §5 核对清单）。
 >
 > **v1.9 变更**：
 > - 新增 §1.8.2.1：区分"物料缺席"（整块跳过，charter 规则三）与"某周无值"（按 0 计）。`plan_roll_forward()` 的循环范围改为 `ctb_materials & input_materials`。
