@@ -28,6 +28,7 @@ from core.status_messages import STATUS_MESSAGES as _MESSAGES
 _REQUIRED_KEYS = (
     "status", "run_id", "period", "period_source", "output_path",
     "report_dir", "changes_count", "zero_skipped_count", "conflicts", "message",
+    "errors", "base_path_used", "writable_from",
 )
 
 
@@ -50,6 +51,8 @@ def _from_report(report: RunReport) -> dict:
         "conflicts": _conflicts_to_list(report.conflicts),
         "message": _MESSAGES[status],
         "errors": list(report.validation_errors),
+        "base_path_used": report.base_path_used,
+        "writable_from": report.writable_from,
     }
 
 
@@ -67,6 +70,8 @@ def _failure(status: str, period: str | None, errors: list[str]) -> dict:
         "conflicts": [],
         "message": _MESSAGES[status],
         "errors": errors,
+        "base_path_used": None,
+        "writable_from": "",
     }
 
 
@@ -74,6 +79,9 @@ def run_demand_roll_forward(
     ctb_path: str | Path,
     input_path: str | Path,
     period: str | None = None,
+    base_path: str | None = None,   # v1.10
+    today: str | None = None,       # v1.10
+    **kwargs,
 ) -> dict:
     """Run the demand roll-forward and return a Skill-friendly dict.
 
@@ -84,6 +92,8 @@ def run_demand_roll_forward(
             ctb_path,
             input_path,
             period,
+            base_path=base_path,
+            today=today,
             output_root=_OUTPUT_ROOT,
             state_path=_STATE_PATH,
         )
