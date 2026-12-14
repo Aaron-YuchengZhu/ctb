@@ -6,7 +6,8 @@
 3. 成功/部分成功后，把按 run_id 留档的产物复制到固定交付副本（覆盖）。
 
 不碰 adapter / 算法 / 锁边界；不改 adapter 返回的任何字段——
-adapter 的 11 键原样放在输出的 adapter_result 里，外壳信息单独放 delivery_path。
+adapter 的 13 键原样放在输出的 adapter_result 里，外壳信息单独放 delivery_path。
+v1.10：多一步 resolve_base，交付副本存在就作基线交给 adapter，不存在则回退源母本。
 """
 from __future__ import annotations
 
@@ -45,6 +46,12 @@ def locate_inputs(directory: str | Path) -> tuple[Path, Path]:
     return ctb[0], inp[0]
 
 
+def resolve_base(output_root: str | Path) -> Path | None:
+    """交付副本存在→返回其路径；不存在→None（首次运行，回退源母本）。"""
+    path = Path(output_root) / "交付副本" / _DELIVERY_NAME
+    return path if path.is_file() else None
+
+
 def deliver(result: dict, delivery_path: Path) -> str | None:
     """成功/部分成功后覆盖固定交付副本；失败或幂等拒绝不覆盖。"""
     if result.get("status") not in ("SUCCESS", "PARTIAL"):
@@ -73,6 +80,7 @@ def main(argv: list[str] | None = None) -> int:
 
     directory = argv[0]
     period = argv[1] if len(argv) > 1 else None
+    today = argv[2] if len(argv) > 2 else None
     try:
         ctb, inp = locate_inputs(directory)
     except ValueError as exc:
@@ -82,11 +90,20 @@ def main(argv: list[str] | None = None) -> int:
         }, ensure_ascii=False))
         return 3
 
-    result = run_demand_roll_forward(ctb, inp, period)
-    delivery = _project_root() / "output" / "交付副本" / _DELIVERY_NAME
-    payload = {"adapter_result": result, "delivery_path": deliver(result, delivery)}
-    print(json.dumps(payload, ensure_ascii=False, default=str))
-    return _EXIT_BY_STATUS.get(result["status"], 4)
+    try:
+        root = _project_root() / "output"
+        base = resolve_base(root)
+        result = run_demand_roll_forward(ctb, inp, period, base_path=base, today=today)
+        delivery = root / "交付副本" / _DELIVERY_NAME
+        payload = {"adapter_result": result, "delivery_path": deliver(result, delivery)}
+        print(json.dumps(payload, ensure_ascii=False, default=str))
+        return _EXIT_BY_STATUS.get(result["status"], 4)
+    except Exception as exc:  # 契约 §2.10：绝不把 traceback 抛给调用方
+        print(json.dumps({
+            "adapter_result": {"status": "FAILED", "message": str(exc), "errors": [str(exc)]},
+            "delivery_path": None,
+        }, ensure_ascii=False))
+        return 4
 
 
 if __name__ == "__main__":
