@@ -169,18 +169,35 @@ def _latest_sheet(wb, config: CtbParseConfig):
     return best[0]
 
 
-def _lock_dates(config: CtbParseConfig) -> tuple[date, date]:
+def _lock_dates(config: CtbParseConfig, *, today: str | None = None) -> tuple[date, date]:
+    """Resolve the authoritative lock boundary. The only mode branch in the repo."""
     rule = config.lock_rule
-    if rule.mode != "config_date_with_structural_guard":
-        raise InvalidInputError(f"unsupported lock mode: {rule.mode!r}")
-    try:
-        locked_through = date.fromisoformat(rule.locked_through)
-        writable_from = date.fromisoformat(rule.writable_from)
-    except (TypeError, ValueError) as exc:
-        raise InvalidInputError(f"invalid lock boundary dates: {exc}") from exc
-    if writable_from <= locked_through:
-        raise InvalidInputError("writable_from must be later than locked_through")
-    return locked_through, writable_from
+    if rule.mode == "config_date_with_structural_guard":
+        try:
+            locked_through = date.fromisoformat(rule.locked_through)
+            writable_from = date.fromisoformat(rule.writable_from)
+        except (TypeError, ValueError) as exc:
+            raise InvalidInputError(f"invalid lock boundary dates: {exc}") from exc
+        if writable_from <= locked_through:
+            raise InvalidInputError("writable_from must be later than locked_through")
+        return locked_through, writable_from
+
+    if rule.mode == "derive_from_today":
+        if config.period is None:
+            raise InvalidInputError("derive_from_today requires config.period (no guessing)")
+        if rule.locked_through is not None or rule.writable_from is not None:
+            raise InvalidInputError(
+                "derive_from_today requires locked_through/writable_from to be None"
+            )
+        try:
+            period_floor = date.fromisoformat(config.period) + timedelta(days=7)
+            today_date = date.today() if today is None else date.fromisoformat(today)
+        except (TypeError, ValueError) as exc:
+            raise InvalidInputError(f"invalid period or today: {exc}") from exc
+        writable_from = max(period_floor, _monday(today_date))
+        return writable_from - timedelta(days=7), writable_from
+
+    raise InvalidInputError(f"unsupported lock mode: {rule.mode!r}")
 
 
 def _cell_value(formula_cell, cached_cell, week_key: str, warnings: list[str], where: str) -> float:
@@ -203,9 +220,9 @@ def _cell_value(formula_cell, cached_cell, week_key: str, warnings: list[str], w
     return float(value)
 
 
-def load_ctb(path: str | Path, config: CtbParseConfig) -> CtbModel:
+def load_ctb(path: str | Path, config: CtbParseConfig, *, today: str | None = None) -> CtbModel:
     """Parse CTB demand blocks. Both workbook loads are read-only; never saves."""
-    locked_through, writable_from = _lock_dates(config)
+    locked_through, writable_from = _lock_dates(config, today=today)
     wbf = _open(path, data_only=False)
     wbv = _open(path, data_only=True)
     try:
@@ -293,6 +310,8 @@ def load_ctb(path: str | Path, config: CtbParseConfig) -> CtbModel:
             header_row=config.header_row,
             material_col=config.material_col,
             warnings=warnings,
+            writable_from=writable_from.isoformat(),
+            lock_mode=config.lock_rule.mode,
         )
     finally:
         wbf.close()

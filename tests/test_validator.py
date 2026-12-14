@@ -2,6 +2,8 @@
 import copy
 from dataclasses import replace
 
+import pytest
+
 from core.ctb_validator import ValidationResult, validate
 from core.models import CtbModel, InputRecord, LockBoundaryRule, MaterialBlock, WeekColumn
 
@@ -149,3 +151,26 @@ def test_config_as_attribute_object():
     cfg = SimpleNamespace(lock_rule=rule, period="2026-12-07")
     r = validate(make_ctb(), make_records(), cfg)
     assert r.ok is True and r.errors == ()
+
+
+# ------------------------------ T2: validator accepts both mode enums ------------------------------
+
+def test_derive_mode_with_null_dates_passes_static_validation():
+    """Validator only checks the enum; the parser owns boundary resolution."""
+    rule = LockBoundaryRule("derive_from_today", None, None, "reject")
+    r = validate(make_ctb(), make_records(), make_config(lock_rule=rule))
+    assert r.ok is True and r.errors == ()
+
+
+def test_derive_mode_with_bad_date_still_reported():
+    rule = LockBoundaryRule("derive_from_today", "not-a-date", None, "reject")
+    r = validate(make_ctb(), make_records(), make_config(lock_rule=rule))
+    assert r.ok is False and any("locked_through" in e for e in r.errors)
+
+
+@pytest.mark.parametrize("mode", ["config_date", "", "derive", "config_date_with_structural_guard_v2"])
+def test_other_mode_strings_rejected(mode):
+    rule = LockBoundaryRule(mode, "2026-12-07", "2026-12-14", "reject")
+    r = validate(make_ctb(), make_records(), make_config(lock_rule=rule))
+    assert r.ok is False and any("模式非法" in e for e in r.errors)
+

@@ -148,3 +148,32 @@ def test_bad_config_rejected_explicitly(tmp_path, raw, mutate):
 def test_missing_file_rejected(tmp_path):
     with pytest.raises(InvalidInputError):
         load_config(tmp_path / "nope.yaml")
+
+
+# ------------------------------ T2: derive_from_today config ------------------------------
+
+def test_derive_mode_config_accepted(tmp_path, raw):
+    """derive_from_today is a legal enum; its lock dates must be null."""
+    raw["excel"]["lock_rule"] = {
+        "mode": "derive_from_today",
+        "locked_through": None,
+        "writable_from": None,
+        "on_missing": "reject",
+    }
+    p = tmp_path / "config.yaml"
+    p.write_text(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    bundle = load_config(p)
+    assert bundle["ctb"].lock_rule.mode == "derive_from_today"
+    assert bundle["ctb"].lock_rule.locked_through is None
+    assert bundle["ctb"].lock_rule.writable_from is None
+
+
+@pytest.mark.parametrize("mode", ["config_date", "anything_else", ""])
+def test_bad_mode_rejected_at_startup(tmp_path, raw, mode):
+    """Only the two enum values are legal; aliases/empty are startup errors."""
+    raw["excel"]["lock_rule"]["mode"] = mode
+    p = tmp_path / "config.yaml"
+    p.write_text(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    with pytest.raises(InvalidInputError, match="mode"):
+        load_config(p)
+

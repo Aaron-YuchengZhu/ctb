@@ -80,21 +80,23 @@ def validate(ctb: CtbModel, records: list[InputRecord], config) -> ValidationRes
         locked_through = _get(lock, "locked_through")
         writable_from = _get(lock, "writable_from")
 
-        if mode != "config_date_with_structural_guard":
-            errors.append(
-                f"锁定边界模式非法: {mode!r}，必须为 'config_date_with_structural_guard'"
-            )
+        # Static enum check only; the parser's _lock_dates is the single place
+        # that resolves boundaries. No legacy alias such as "config_date".
+        if mode not in ("config_date_with_structural_guard", "derive_from_today"):
+            errors.append(f"锁定边界模式非法: {mode!r}，必须为两个枚举值之一")
 
+        # In derive_from_today the configured dates are None — the parser owns
+        # derivation and the structural guard, so skip date checks when absent.
         dates_ok = True
         for label, value in (
             ("locked_through", locked_through),
             ("writable_from", writable_from),
         ):
-            if not _is_date(value):
+            if value is not None and not _is_date(value):
                 errors.append(f"锁定边界 {label} 非法: {value!r}，必须为 YYYY-MM-DD 日期")
                 dates_ok = False
 
-        if dates_ok:
+        if dates_ok and locked_through is not None and writable_from is not None:
             if writable_from <= locked_through:
                 errors.append(
                     f"writable_from ({writable_from}) 必须晚于 locked_through ({locked_through})"

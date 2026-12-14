@@ -22,6 +22,7 @@ from core.ctb_parser import (
     CTBFileNotFoundError,
     CTBParseError,
     InvalidInputError,
+    _lock_dates,
     derive_period,
     load_ctb,
     load_input,
@@ -100,9 +101,14 @@ def test_signatures():
         )
 
     ps, ret = params(load_ctb)
-    assert [p[0] for p in ps] == ["path", "config"]
+    assert [p[0] for p in ps] == ["path", "config", "today"]
     assert "str" in ps[0][1] and "Path" in ps[0][1]
     assert "CtbParseConfig" in ps[1][1] and "CtbModel" in ret
+    assert ps[2][0] == "today" and ps[2][1]  # keyword-only runtime clock
+    assert inspect.signature(load_ctb).parameters["today"].kind is inspect.Parameter.KEYWORD_ONLY
+    ps, ret = params(_lock_dates)
+    assert [p[0] for p in ps] == ["config", "today"]
+    assert inspect.signature(_lock_dates).parameters["today"].kind is inspect.Parameter.KEYWORD_ONLY
     ps, ret = params(load_input)
     assert [p[0] for p in ps] == ["path", "config"]
     assert "InputParseConfig" in ps[1][1] and "list" in ret and "InputRecord" in ret
@@ -403,3 +409,131 @@ def test_latest_sheet_is_not_first_worksheet(tmp_path):
 def test_explicit_sheet_name_overrides_latest(tmp_path):
     p = _multi_sheet_wb(tmp_path / "multi.xlsx")
     assert load_ctb(p, ctb_config(sheet_name="CTB 9.21")).sheet_name == "CTB 9.21"
+
+
+# ------------------------------ T2: lock boundary derive_from_today ------------------------------
+
+DERIVE_RULE = LockBoundaryRule("derive_from_today", None, None, "reject")
+
+
+def test_lock_dates_config_mode_ignores_today_and_period():
+    cfg = ctb_config(period="2030-01-07")  # period/today must be ignored in config mode
+    assert _lock_dates(cfg, today="2030-06-01") == (date(2026, 12, 7), date(2026, 12, 14))
+    assert _lock_dates(cfg) == (date(2026, 12, 7), date(2026, 12, 14))
+
+
+def test_lock_dates_derive_requires_period():
+    cfg = ctb_config(lock_rule=DERIVE_RULE)  # period defaults to None
+    try:
+        _lock_dates(cfg, today="2026-12-14")
+    except InvalidInputError as exc:
+        assert "period" in str(exc)
+    else:
+        raise AssertionError("derive mode without period must be rejected (no guessing)")
+
+
+def test_lock_dates_derive_rejects_non_null_dates():
+    rule = LockBoundaryRule("derive_from_today", "2026-12-07", None, "reject")
+    cfg = ctb_config(lock_rule=rule, period="2026-12-07")
+    try:
+        _lock_dates(cfg, today="2026-12-14")
+    except InvalidInputError:
+        pass
+    else:
+        raise AssertionError("derive mode with a configured date must be INVALID_INPUT (G3)")
+    # writable_from alone is equally forbidden
+    rule = LockBoundaryRule("derive_from_today", None, "2026-12-14", "reject")
+    cfg = ctb_config(lock_rule=rule, period="2026-12-07")
+    try:
+        _lock_dates(cfg, today="2026-12-14")
+    except InvalidInputError:
+        pass
+    else:
+        raise AssertionError("derive mode with a configured date must be INVALID_INPUT (G3)")
+
+
+def test_lock_dates_derive_from_today_injectable():
+    cfg = ctb_config(lock_rule=DERIVE_RULE, period="2026-12-07")
+    # equal to period floor when today == period+7
+    assert _lock_dates(cfg, today="2026-12-14") == (date(2026, 12, 7), date(2026, 12, 14))
+    # time moves forward: monday(today) wins
+    assert _lock_dates(cfg, today="2027-01-11") == (date(2027, 1, 4), date(2027, 1, 11))
+    # mid-week date rounds down to its Monday
+    assert _lock_dates(cfg, today="2027-01-13") == (date(2027, 1, 4), date(2027, 1, 11))
+    # period floor beats a stale today (period in the future)
+    future = ctb_config(lock_rule=DERIVE_RULE, period="2027-03-01")
+    assert _lock_dates(future, today="2027-01-11") == (date(2027, 3, 1), date(2027, 3, 8))
+
+
+def test_lock_dates_rejects_unknown_mode():
+    bad = LockBoundaryRule("config_date", "2026-12-07", "2026-12-14", "reject")
+    try:
+        _lock_dates(ctb_config(lock_rule=bad), today="2026-12-14")
+    except InvalidInputError as exc:
+        assert "mode" in str(exc)
+    else:
+        raise AssertionError("legacy alias / unknown mode must be rejected")
+
+
+def test_load_ctb_derive_carries_boundary_on_model():
+    cfg = ctb_config(lock_rule=DERIVE_RULE, period="2026-12-07")
+    ctb = load_ctb(CTB, cfg, today="2027-01-11")
+    assert ctb.lock_mode == "derive_from_today"
+    assert ctb.writable_from == "2027-01-11"
+    # weeks at/after the derived boundary are writable; earlier ones locked
+    locked = {w.week_key for w in ctb.weeks if w.is_locked}
+    assert "2027-01-04" in locked and "2027-01-11" not in locked
+
+
+def _write_plan(today: str):
+    from core.models import RollForwardRules
+
+    from modules.demand_roll_forward.algorithm import plan_roll_forward
+
+    cfg = ctb_config(lock_rule=DERIVE_RULE, period="2026-12-07")
+    ctb = load_ctb(CTB, cfg, today=today)
+    records = load_input(INPUT, input_config())
+    rules = RollForwardRules(
+        direction="backward",
+        week_start="monday",
+        boundary_overflow="next_writable_week",
+        allow_zero_write=False,
+        require_integer=True,
+        take_type="要货",
+    )
+    return ctb, plan_roll_forward(ctb, records, rules)
+
+
+def test_load_ctb_derive_equality_today_218_writes():
+    """C8 equivalence: period=2026-12-07 / today=2026-12-14 -> 218 writes."""
+    _, plan = _write_plan("2026-12-14")
+    assert len(plan.write_ops) == 218
+
+
+def test_load_ctb_derive_time_advance_203_writes():
+    """C8: today=2027-01-11 -> 203 writes; shipped weeks are locked, never written."""
+    ctb, plan = _write_plan("2027-01-11")
+    assert len(plan.write_ops) == 203
+    locked = {w.week_key for w in ctb.weeks if w.is_locked}
+    assert not any(w.week_key in locked for w in plan.write_ops)
+
+
+
+def test_load_ctb_structural_guard_still_active(tmp_path):
+    """writable_from < structural_boundary (max first_literal) must be rejected, zero writes."""
+    # Mini CTB has its first literal at 2026-08-31; a writable_from of 2026-08-24
+    # is earlier than that structural boundary -> INVALID_INPUT, before any write.
+    p = tmp_path / "ctb_guard.xlsx"
+    _write_minimal_ctb(p, first_date_col=7, demand_row=3)
+    bad = ctb_config(
+        lock_rule=LockBoundaryRule(
+            "config_date_with_structural_guard", "2026-08-17", "2026-08-24", "reject"
+        )
+    )
+    try:
+        load_ctb(p, bad)
+    except InvalidInputError as exc:
+        assert "structural_boundary" in str(exc)
+    else:
+        raise AssertionError("writable_from before structural_boundary must be INVALID_INPUT")
+

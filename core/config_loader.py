@@ -38,7 +38,7 @@ class InvalidInputError(CTBError):
     """Configuration/input rejected at startup -> INVALID_INPUT."""
 
 
-_AUTHORITATIVE_LOCK_MODE = "config_date_with_structural_guard"
+_LOCK_MODES = ("config_date_with_structural_guard", "derive_from_today")
 
 
 def _mapping(value: Any, path: str) -> dict[str, Any]:
@@ -120,23 +120,35 @@ def load_config(path: str | Path) -> dict[str, object]:
 
     lock = _mapping(excel.get("lock_rule"), "excel.lock_rule")
     mode = _require(lock, "mode", str, "excel.lock_rule")
-    # P1-7a hard gate: mode is a bare str in the frozen model, so validate
-    # explicitly HERE, before LockBoundaryRule is constructed. No alias.
-    if mode != _AUTHORITATIVE_LOCK_MODE:
+    # Static enum check only: the parser owns the single mode branch that
+    # resolves lock boundaries. No alias such as "config_date".
+    if mode not in _LOCK_MODES:
         raise InvalidInputError(
-            f"excel.lock_rule.mode 必须是 {_AUTHORITATIVE_LOCK_MODE!r}，实际为 {mode!r}"
+            f"excel.lock_rule.mode 必须是 {_LOCK_MODES!r} 之一，实际为 {mode!r}"
         )
-    locked_through = _require(lock, "locked_through", str, "excel.lock_rule")
-    writable_from = _require(lock, "writable_from", str, "excel.lock_rule")
-    _date(locked_through, excel_fmt, "excel.lock_rule.locked_through")
-    _date(writable_from, excel_fmt, "excel.lock_rule.writable_from")
-    if writable_from <= locked_through:
+    on_missing = _require(lock, "on_missing", str, "excel.lock_rule")
+    # Dates are validated generically (shapes + ordering). Only the parser
+    # resolves what they mean per mode — including the derive-mode rule that
+    # they must be null. This layer never computes a lock boundary.
+    locked_through = _nullable_str(lock, "locked_through", "excel.lock_rule")
+    writable_from = _nullable_str(lock, "writable_from", "excel.lock_rule")
+    for label, value in (
+        ("locked_through", locked_through),
+        ("writable_from", writable_from),
+    ):
+        if value is not None:
+            _date(value, excel_fmt, f"excel.lock_rule.{label}")
+    if (
+        locked_through is not None
+        and writable_from is not None
+        and writable_from <= locked_through
+    ):
         raise InvalidInputError("excel.lock_rule.writable_from 必须晚于 locked_through")
     lock_rule = LockBoundaryRule(
         mode=mode,
         locked_through=locked_through,
         writable_from=writable_from,
-        on_missing=_require(lock, "on_missing", str, "excel.lock_rule"),
+        on_missing=on_missing,
     )
 
     ctb_config = CtbParseConfig(
