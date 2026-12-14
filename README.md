@@ -6,7 +6,7 @@
 
 读取每周 CTB（需求）表与 Input（要货计划）表，按已定稿的业务规则计算每周需求，将结果写回 CTB 的一份**新副本**。原始业务表永不改动。第一期只实现 `demand_roll_forward` 一个业务模块。
 
-契约版本：v1.9（owner 已批准开工，2026-12-11，Q1–Q13 全部定稿；v1.9 变更：Input 中完全缺席的物料整块跳过）。
+契约版本：v1.10（2026-12-14，定期更新改造：写入范围收窄为 Input 已覆盖的 (物料,周)、锁边界支持 derive_from_today、交付副本作基线；v1.9 变更：Input 中完全缺席的物料整块跳过）。
 
 ## 两条运行路径（互相独立）
 
@@ -77,6 +77,6 @@ Python 3.11+，依赖见 `requirements.txt`（全部精确版本锁定）。安�
 
 **一期已交付（2026-12-11）。** Phase 0–4 全部完成：骨架、core 能力层、demand_roll_forward 模块、CLI/BAT/WorkBuddy 三条入口、双路径真实样例端到端、Code Auditor 两轮独立审计（均无 P0/P1）。
 
-- 测试：`178 passed`（`python -m pytest tests\ -q --basetemp=%TEMP%\ctb_bt`）
-- 真实样例结果：PARTIAL / 写 218 格 / 零值跳过 1938 / 冲突 138 / 未更新 10
+- 测试：`213 passed`（`python -m pytest tests\ -q --basetemp=%TEMP%\ctb_bt`）
+- 真实样例结果（v1.10 未覆盖周不计 0）：PARTIAL / 写 218 格 / 零值跳过 0 / 冲突 0 / 未更新 10
 - 文档：`docs/INSTALL.md`（安装运行）、`docs/USER_GUIDE.md`（操作）、`docs/BUSINESS_RULES.md`（业务规则）、`docs/TEST_REPORT.md`（测试报告）、`docs/E2E_REPORT.md`（端到端验收）
