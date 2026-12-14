@@ -7,7 +7,7 @@
 
 | 项 | 结果 |
 |---|---|
-| 自动化测试 | **214 passed, 0 failed, 0 skipped** in 39.06s |
+| 自动化测试 | **215 passed, 0 failed, 0 skipped** in 39.06s |
 | 真实样例端到端（BAT / adapter 两条路径） | 通过 |
 | 全局安全门槛 A1–A8 | 通过（A4 按 PA 裁决限定 SUCCESS） |
 | Code Auditor 独立审计（Phase 1 / Phase 2-3） | PASS / PASS WITH WARNINGS，均无 P0、无 P1 |
@@ -31,7 +31,7 @@ set PYTHONPATH=.;C:\Users\<you>\miniconda3\Lib\site-packages;C:\...\yamlshim
 python -m pytest tests\ -q --basetemp=C:\Users\<you>\AppData\Local\Temp\ctb_bt
 ```
 
-## 3. 用例分布（214）
+## 3. 用例分布（215）
 
 | 文件 | 用例 | 覆盖 |
 |---|---|---|
@@ -40,7 +40,7 @@ python -m pytest tests\ -q --basetemp=C:\Users\<you>\AppData\Local\Temp\ctb_bt
 | `tests/test_algorithm.py` | 22 | C2：逐周前移、写入范围收窄（只写 Input 已覆盖周）、218 格逐格、零值三条、右边界、缺席物料整块跳过、纯函数静态检查 |
 | `tests/test_config_loader.py` | 20 | 全键加载（含 v1.10 `scope` / `delivery_*`）、缺键/类型错拒绝、lock mode 枚举、与算法层 `RollForwardRules` 逐字段相等 |
 | `tests/test_cli.py` | 18 | 五状态退出码 0/1/2/3/4、参数校验、无堆栈输出、默认路径 |
-| `tests/test_processor.py` | 16 | 十步数据流、五状态、任一 SUCCESS 幂等、A4b PARTIAL 可重跑链、force、输出不可写、无堆栈报告、C8：`base_path` 作读取基线 / 缺失即 INVALID_INPUT / 幂等键不受 base 影响 / today 透传 |
+| `tests/test_processor.py` | 17 | 十步数据流、五状态、任一 SUCCESS 幂等、A4b PARTIAL 可重跑链、force、输出不可写、无堆栈报告、C8：`base_path` 作读取基线 / 缺失即 INVALID_INPUT / 幂等键不受 base 影响 / today 透传 |
 | `tests/test_workbuddy_adapter.py` | 16 | 13 返回键、五状态话术同源（`is` 断言）、不抛异常不打印、state 路径与 CLI 同一文件、v1.10 新键与参数透传 |
 | `tests/test_idempotency.py` | 15 | C5：SHA256 键、改名同键、原子写、SUCCESS 命中、retry_of、无半成品 |
 | `tests/test_force_rerun.py` | 12 | Q9：无 `--reason` 拒绝、`forced`/`retry_of` 记录 |
@@ -108,7 +108,7 @@ python -m pytest tests\ -q --basetemp=C:\Users\<you>\AppData\Local\Temp\ctb_bt
 
 ## 7. 扩展性验证（ACCEPTANCE F 节）
 
-新建 `modules/_ext_probe/__init__.py`（纯 docstring 空模块）后复跑全量：`214 passed`，`git diff --stat core/` 为空（core 层零改动），验证完成后已删除该探针目录，工作区干净。
+新建 `modules/_ext_probe/__init__.py`（纯 docstring 空模块）后复跑全量：`215 passed`，`git diff --stat core/` 为空（core 层零改动），验证完成后已删除该探针目录，工作区干净。
 
 结论：新增一个业务模块骨架不需要碰 `core/`，扩展路径成立。
 
