@@ -77,6 +77,11 @@ def test_main_forwards_base_and_today(tmp_path, monkeypatch):
     delivery.parent.mkdir(parents=True)
     delivery.write_bytes(b"existing baseline")
     monkeypatch.setattr(periodic_run, "_project_root", lambda: proj)
+    # 交付副本规格来自 config.yaml；测试不落真实配置，直接给等价两键。
+    monkeypatch.setattr(periodic_run, "load_config", lambda _p: {
+        "delivery_dir": "output/交付副本",
+        "delivery_name": "CTB_最新已更新.xlsx",
+    })
 
     captured = {}
 

@@ -39,9 +39,9 @@ def test_all_contract_keys_and_values(raw):
         "label_col_offset": -1, "value": "Demand", "group_size": 3,
     }
     assert e["lock_rule"] == {
-        "mode": "config_date_with_structural_guard",
-        "locked_through": "2026-12-07",
-        "writable_from": "2026-12-14",
+        "mode": "derive_from_today",
+        "locked_through": None,
+        "writable_from": None,
         "on_missing": "reject",
     }
     assert raw["period"] == {"source": "day_grid_first_col"}
@@ -62,12 +62,15 @@ def test_all_contract_keys_and_values(raw):
         "allow_zero_write": False,
         "require_integer": True,
         "take_type": "要货",
+        "scope": "input_present_only",
     }
     assert raw["output"] == {
         "processed_dir": "output/processed",
         "reports_dir": "output/reports",
         "archive_dir": "output/archive",
         "filename_template": "CTB_{period}_{run_id}.xlsx",
+        "delivery_dir": "output/交付副本",
+        "delivery_name": "CTB_最新已更新.xlsx",
     }
     assert raw["logging"] == {"level": "INFO", "dir": "logs"}
 
@@ -89,7 +92,7 @@ def test_bundle_objects_are_frozen_dataclasses(bundle):
         assert any(type(obj) is cls for cls in classes), (key, type(obj))
         assert dataclasses.is_dataclass(obj)
         assert type(obj).__dataclass_params__.frozen is True
-    assert bundle["ctb"].lock_rule.mode == "config_date_with_structural_guard"
+    assert bundle["ctb"].lock_rule.mode == "derive_from_today"
     assert bundle["input"].take_types == frozenset({"要货"})
     assert bundle["roll_forward"].allow_zero_write is False
 
@@ -133,7 +136,7 @@ def test_mode_alias_rejected(tmp_path, raw):
         lambda d: d["input"].__setitem__("day_col_start", "35"),
         lambda d: d["roll_forward"].__setitem__("require_integer", 1),
         lambda d: d["excel"]["demand_marker"].__setitem__("group_size", None),
-        lambda d: d["excel"]["lock_rule"].__setitem__("writable_from", "2026-12-01"),
+        lambda d: d["excel"]["lock_rule"].update({"locked_through": "2026-12-14", "writable_from": "2026-12-07"}),
         lambda d: d["excel"]["lock_rule"].__setitem__("mode", "anything_else"),
     ],
 )

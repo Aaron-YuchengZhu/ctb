@@ -39,6 +39,9 @@ def _run(tmp_path, **kw):
         input_path=INPUT,
         output_root=tmp_path / "out",
         state_path=tmp_path / "state" / "idempotency.json",
+        # 生产配置是 derive_from_today：不注入 today 会用 date.today()，测试随时间漂移。
+        # 钉死当天；时间前移用例显式覆盖。
+        today="2026-12-14",
     )
     defaults.update(kw)
     return processor.run(**defaults)
@@ -282,16 +285,17 @@ def test_base_path_missing_is_invalid_input(tmp_path):
 
 
 def test_period_and_today_flow_to_report(tmp_path):
-    rep = _run(tmp_path)
+    # 生产配置为 derive_from_today（v1.10）：锁边界由 period + today 推导。
+    rep = _run(tmp_path, today="2026-12-14")
     assert rep.writable_from == "2026-12-14"
-    assert rep.lock_mode == "config_date_with_structural_guard"
+    assert rep.lock_mode == "derive_from_today"
     # base_path=None means "read the source CTB" — must be None, not "".
     assert rep.base_path_used is None
 
-    # config_date mode ignores `today` entirely.
-    other = _run(tmp_path / "other", today="2030-01-01")
-    assert other.writable_from == "2026-12-14"
-    assert other.lock_mode == "config_date_with_structural_guard"
+    # 时间前移：today 往后推，writable_from 随之前移（C8）。
+    other = _run(tmp_path / "other", today="2027-01-11")
+    assert other.writable_from == "2027-01-11"
+    assert other.lock_mode == "derive_from_today"
 
 
 def test_idempotency_key_uses_ctb_path_not_base(tmp_path):
