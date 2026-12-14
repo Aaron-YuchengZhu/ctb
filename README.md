@@ -8,18 +8,36 @@
 
 契约版本：v1.10（2026-12-14，定期更新改造：写入范围收窄为 Input 已覆盖的 (物料,周)、锁边界支持 derive_from_today、交付副本作基线；v1.9 变更：Input 中完全缺席的物料整块跳过）。
 
-## 两条运行路径（互相独立）
+## 三条运行路径（互相独立）
 
-两条入口路径**互不 import**，只依赖同一份 `modules/` 公共入口与 `core/` 源码；可在不同机器分别部署，不共享运行环境。
+三条入口路径**互不 import**，只依赖同一份 `modules/` 公共入口与 `core/` 源码；可在不同机器分别部署，不共享运行环境。
 
 - **路径 A — Windows BAT（人工双击）**：`interfaces/manual/run_ctb.bat`（Phase 2 实现）。检测 Python 与依赖 → 读 `manual/config.yaml` 参数 → 调用 `interfaces/cli.py` → 窗口停留显示结果。无 WorkBuddy 也能运行，离线可用。路径含中文/空格须可用（参数加引号）。
 - **路径 B — WorkBuddy Skill**：`interfaces/workbuddy/`（Phase 3 实现）。Skill 只描述触发条件、参数收集、如何调用 `workbuddy_adapter.py`、如何转述结果；**禁止让大模型参与任何需求数量/日期/推移结果的计算**，adapter 只做参数转换与结果转述，零业务逻辑。
+- **路径 C — 定期更新（目录模式）**：`interfaces/workbuddy/periodic_run.py`（v1.10）。每周由定时任务触发，不需要人给路径，见下节。
 
 命令行调用形态（Phase 2 完成后可用）：
 
 ```bat
 python -m interfaces.cli --ctb <CTB.xlsx> --input <Input.xlsx> [--period <YYYY-MM-DD>]
 ```
+
+## 第三条路径 — 定期更新（目录模式）
+
+每周由定时任务触发，不需要人给路径：把本期的 CTB 与要货计划回复放进同一个收件箱目录，脚本自己找。
+
+```bat
+python -m interfaces.workbuddy.periodic_run "F:\WorkSpace\XR项目部\CTB更新收件箱"
+```
+
+- 目录内文件名含 `ctb` 的 xlsx 与含「要货计划回复」的 xlsx 必须**各恰好一份**，含糊即 `INVALID_INPUT`（退出码 3），不猜测、不读内容。
+- 一次只处理**这一批覆盖的周**：发来 1 周只更新 1 周，发来 10 周只更新 10 周，未给出的周一律不动（v1.10 之前会把未覆盖周当 0 清零，已修正）。
+- 锁边界按**运行当日**推导：`writable_from = max(period + 7, 今天所在周一)`，已发货的周永远不会被写；如需复算历史，显式传 `today` 参数。
+- 产物：本次结果写 `output/processed/`（按 run_id 留档，不删），成功或部分成功后**覆盖**固定交付副本 `output/交付副本/CTB_最新已更新.xlsx`；该副本存在时即作为下一批的读取基线（`base_path`），不存在则回退源母本。这样逐周累积到同一个 CTB，而不是每批从母本重算。
+- 幂等键仍用**源母本**的 SHA256，不因交付副本被覆盖而失效；同一批重复触发会被拒绝（退出码 2），PARTIAL/FAILED 允许重跑并记 `retry_of`。
+- 输出一行 JSON（`adapter_result` + `delivery_path`），供自动化按五状态转述；转述必须念出 `period` 与 `period_source`，PARTIAL 提示核对 `conflicts.csv`。
+
+配置在 `config/config.yaml`：`excel.lock_rule.mode: derive_from_today`（不再写死两个日期）、`roll_forward.scope: input_present_only`、`output.delivery_dir` / `output.delivery_name`。
 
 ## 数据流向（一次运行）
 

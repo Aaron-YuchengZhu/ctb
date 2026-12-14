@@ -4,8 +4,8 @@
 - 申请方：Project Dispatcher（首次 msg_7dc7382c583e；目标更新 msg_5073a5c2d5d3）
 - 申请时间：2026-12-14
 - 报告时间：2026-12-14 13:20 +0800
-- **唯一冻结交付 HEAD：`004e707`**（origin/master 顶端，工作树干净）。其前序确认目标依次为 `c7f22c2` → `05c28af` → `8215497` → `edca51e` → `3a9fa12` → `4a8540c`，漂移过程见 §0；最终对齐见 §11。
-- **最终结论（冻结 HEAD `004e707`）：PASS**（无 P0/P1/P2；原 P2-1/P3-1/P3-2/P3-3 全部闭合）。`edca51e`、`3a9fa12`、`4a8540c`、`004e707` 功能代码完全相同，差异仅为文档与测试计数/断言。
+- **唯一冻结交付 HEAD：tag `v1.10`（origin/master 顶端，本提交，工作树干净）**。此前对齐到的 `004e707` 与本提交功能代码完全相同，见 §11.1。其前序确认目标依次为 `c7f22c2` → `05c28af` → `8215497` → `edca51e` → `3a9fa12` → `4a8540c`，漂移过程见 §0；最终对齐见 §11。
+- **最终结论（冻结 HEAD = tag `v1.10`）：PASS**（无 P0/P1/P2；原 P2-1/P3-1/P3-2/P3-3 全部闭合）。`edca51e`、`3a9fa12`、`4a8540c`、`004e707` 功能代码完全相同，差异仅为文档与测试计数/断言。
 - 历史结论（已被上方最终结论取代，仅存档）：按 `05c28af` 曾为 **PASS WITH WARNINGS**；P2/P3 修复后各候选 HEAD 均为 **PASS**。
 
 ---
@@ -240,3 +240,15 @@ PD 依 PA 要求把唯一冻结交付 HEAD 定为 `004e707`，要求把 §0/§9/
 **核对结果**：`3a9fa12..004e707` 的差异只有 `QUALITY_REPORT.md`、`docs/*.md`、`README.md`、`SKILL.md` 与 `tests/test_processor.py`（A5 断言加强），**无 `.py` 产品代码、无 `.yaml` 配置**。全量 `215 passed`（`--collect-only` 逐文件：parser 31 / validator 26 / algorithm 22 / config_loader 20 / cli 18 / processor 17 / workbuddy_adapter 16 / idempotency 15 / force_rerun 12 / audit 9 / writer 8 / models 7 / skeleton 5 / periodic_run 5 / manual_entry 4），工作树干净，`origin/master` 同步。
 
 **最终结论（冻结交付 HEAD `004e707`）：PASS。** 无 P0/P1/P2；P2-1、P3-1、P3-2、P3-3 全部闭合。`edca51e` / `3a9fa12` / `4a8540c` / `004e707` 四者产品代码完全一致，任一均可作为交付 HEAD；本节为唯一有效冻结值。
+
+## 11.1 冻结对象从 `004e707` 前移到 tag `v1.10`（PD 追加，2026-12-14）
+
+`004e707` 之后共两个提交，均无产品代码与配置改动：
+
+| 提交 | 内容 | 影响 |
+|---|---|---|
+| `645baa9` | `QUALITY_REPORT.md` §10/§11 与本报告 PD 侧证据入库（+36/−3） | 仅文档 |
+| 本提交（tag `v1.10`） | `README.md` 新增「三条运行路径」与「第三条路径 — 定期更新（目录模式）」两节（+20/−2） | 仅文档 |
+
+`git diff --name-only 004e707..HEAD` 不含 `.py` / `.yaml` / `config` 任何文件；全量测试在 004e707 与本提交上均为 **215 passed**（后者 49.36s，exit 0）。故 §11 对 `004e707` 的 PASS 结论直接适用于 tag `v1.10`。
+
