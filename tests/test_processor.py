@@ -279,6 +279,8 @@ def test_period_and_today_flow_to_report(tmp_path):
     rep = _run(tmp_path)
     assert rep.writable_from == "2026-12-14"
     assert rep.lock_mode == "config_date_with_structural_guard"
+    # base_path=None means "read the source CTB" — must be None, not "".
+    assert rep.base_path_used is None
 
     # config_date mode ignores `today` entirely.
     other = _run(tmp_path / "other", today="2030-01-01")

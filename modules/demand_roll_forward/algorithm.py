@@ -67,6 +67,11 @@ def plan_roll_forward(
     input_materials = {r.material_id for r in records}
     ctb_materials = set(ctb.materials)
     week_by_key = {w.week_key: w for w in ctb.weeks}
+    # v1.10 perf: group Input weeks by material once instead of re-scanning the
+    # whole week_sum for every material (PA review note).
+    by_material: dict[str, list[tuple[str, float]]] = {}
+    for (mat, src), val in week_sum.items():
+        by_material.setdefault(mat, []).append((src, val))
 
     write_ops: list[WriteOp] = []
     zero_cells: list[ZeroCell] = []
@@ -145,8 +150,8 @@ def plan_roll_forward(
                 # A missing key means "no data" — never write a 0 for it.
                 cells = [
                     (_week_plus(-_SHIFT_DAYS, src), src, val)
-                    for (mat, src), val in sorted(week_sum.items())
-                    if mat == mid and _week_plus(-_SHIFT_DAYS, src) in week_by_key
+                    for src, val in sorted(by_material.get(mid, []))
+                    if _week_plus(-_SHIFT_DAYS, src) in week_by_key
                 ]
 
             for t_key, source_week, target_value in cells:
