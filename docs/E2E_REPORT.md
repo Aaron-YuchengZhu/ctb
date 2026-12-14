@@ -90,6 +90,20 @@ F 盘上 pytest 默认临时目录会撞名（`could not create numbered dir wit
 - 定时入口 `interfaces/workbuddy/periodic_run.py`：目录内确定性定位（歧义即报错）、以交付副本为 `base_path`、仅 SUCCESS/PARTIAL 覆盖 `output/交付副本/<delivery_name>`。5 个用例覆盖（`tests/test_periodic_run.py`）。
 - A1/A3 未变：源 CTB 字节不变、公式格不写；A2 的比对基线改为 `base_path`（首次运行时就是源 CTB）。
 
+### 7.1 窄输入复验（owner 规则：发来几周只更新几周）
+
+同一份真实要货计划，按「只保留前 N 个周列」裁剪成窄输入（N=3/5/10），走 `processor.run` 端到端：
+
+| 输入覆盖 | 状态 | 写入 | 落在未覆盖周 | 冲突 | 零值跳过 |
+|---|---|---|---|---|---|
+| 3 周 | SUCCESS | 2 | 0 | 0 | 0 |
+| 5 周 | SUCCESS | 9 | 0 | 0 | 0 |
+| 10 周 | SUCCESS | 43 | 0 | 0 | 0 |
+
+- 「落在未覆盖周」= `changes` 里 `week_key` 不属于「输入覆盖周 - 7 天」的条数，全为 0，证明只更新收到的周，不会清零未来周。
+- 已发货周（`week_key < writable_from`）一律不写：注入只含 2026-12-07 周需求的输入时，目标列 2026-11-30 属锁定区，产出 `LOCKED_WEEK_TARGET` 冲突而非写入。这正是 owner「已发货则不必处理」。
+- 累积对照：先跑 5 周（9 写入），再跑 10 周且 `base_path` 指向前一批交付副本，前一批 9 格在第二批产物中逐格保留（loss 0）。
+
 ## 8. 未覆盖
 
 - WorkBuddy 平台侧安装（无实机环境）
