@@ -54,7 +54,7 @@ result = run_demand_roll_forward(ctb_path, input_path, period=None)  # period �
 - 唯一入口：`python -m interfaces.workbuddy.periodic_run <输入目录> [期次] [today]`（期次可省略，留空自动推导；today 可省略，留空按当期运行日推导锁边界）。
 - 外壳在目录里确定性地各取一份 CTB（文件名含 `ctb`）与要货计划（文件名含「要货计划回复」）；两类必须各恰好一份，含糊即报 `INVALID_INPUT`，不猜测、不读文件内容。
 - 外壳只调 adapter、不改任何返回字段；成功或部分成功后，把本次产物覆盖到固定交付副本 `output/交付副本/CTB_最新已更新.xlsx`，历史留档（按 run_id）保存在 `output/processed/` 不删；交付副本存在时即作为下一批基线，不存在则回退源母本。
-- 定时触发同样按上面五状态分支转述；转述时**必须念出 `writable_from`（本次可写起点）与实际的 `period`（含 `period_source`）**，让用户核对"这批数据落在哪一周"；`PARTIAL` 必须提示核对 conflicts.csv；`REJECTED` 不重复执行。
+- 定时触发同样按上面五状态分支转述；转述时**必须念出 `period`（含 `period_source`）**，让用户核对"这批数据落在哪一周"；`SUCCESS`/`PARTIAL` 还必须念出 `writable_from`（本次可写起点），`REJECTED`/`INVALID_INPUT`/`FAILED` 时该字段为空串，**不要念、也不要补**（这三种状态没有"本次可写起点"）；`PARTIAL` 必须提示核对 conflicts.csv；`REJECTED` 不重复执行。
 
 ## 硬禁止条款
 
