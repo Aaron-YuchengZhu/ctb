@@ -35,7 +35,7 @@ result = run_demand_roll_forward(ctb_path, input_path, period=None)  # period �
 - `ctb_path` 与 `input_path` 就是收集到的两个文件路径；`period` 传使用者提供的期次，或留空（`None`）。
 - **调用方只传路径、不清洗不改写**：拿到什么路径就原样传入，不要清洗、规范化或改写文件内容，也不要对路径本身做任何加工。
 - 该调用不会抛异常、不会打印堆栈；无论成功还是失败，结果都在 `result` 字典中，直接读取即可。
-- `result` 的可用字段：`status` / `run_id` / `period` / `period_source` / `output_path` / `report_dir` / `changes_count` / `zero_skipped_count` / `conflicts` / `message` / `errors`。
+- `result` 的可用字段：`status` / `run_id` / `period` / `period_source` / `output_path` / `report_dir` / `changes_count` / `zero_skipped_count` / `conflicts` / `message` / `errors` / `base_path_used` / `writable_from`。
 
 ## 如何转述结果
 
@@ -51,7 +51,7 @@ result = run_demand_roll_forward(ctb_path, input_path, period=None)  # period �
 
 当由定时任务触发、且给出的是**输入目录**而非两个文件时，走本模式，不再向使用者索取路径：
 
-- 唯一入口：`python interfaces/workbuddy/periodic_run.py <输入目录> [期次] [today]`（期次可省略，留空自动推导；today 可省略，留空按当期运行日推导锁边界）。
+- 唯一入口：`python -m interfaces.workbuddy.periodic_run <输入目录> [期次] [today]`（期次可省略，留空自动推导；today 可省略，留空按当期运行日推导锁边界）。
 - 外壳在目录里确定性地各取一份 CTB（文件名含 `ctb`）与要货计划（文件名含「要货计划回复」）；两类必须各恰好一份，含糊即报 `INVALID_INPUT`，不猜测、不读文件内容。
 - 外壳只调 adapter、不改任何返回字段；成功或部分成功后，把本次产物覆盖到固定交付副本 `output/交付副本/CTB_最新已更新.xlsx`，历史留档（按 run_id）保存在 `output/processed/` 不删；交付副本存在时即作为下一批基线，不存在则回退源母本。
 - 定时触发同样按上面五状态分支转述；转述时**必须念出 `writable_from`（本次可写起点）与实际的 `period`（含 `period_source`）**，让用户核对"这批数据落在哪一周"；`PARTIAL` 必须提示核对 conflicts.csv；`REJECTED` 不重复执行。
