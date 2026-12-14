@@ -234,3 +234,64 @@ def test_user_report_has_no_traceback(tmp_path, monkeypatch):
     assert rep.status == "FAILED"
     assert all("Traceback" not in e and "File \"" not in e for e in rep.validation_errors)
     assert any("kaboom" in e for e in rep.validation_errors)
+
+
+# --- v1.10 T3: base_path / today / RunReport fields (contract §2.6.1, §2.7) ---
+
+def _mark_a1(src: Path, dst: Path, value: str) -> Path:
+    """Copy a CTB and stamp a cell outside the whitelist (A1)."""
+    from openpyxl import load_workbook
+
+    shutil.copy(src, dst)
+    wb = load_workbook(dst)
+    wb.worksheets[0]["A1"] = value
+    wb.save(dst)
+    wb.close()
+    return dst
+
+
+def test_base_path_used_for_read_and_audit(tmp_path):
+    base = _mark_a1(CTB, tmp_path / "base.xlsx", "BASE_MARK")
+    src_sha_before = idempotency.file_sha256(CTB)
+
+    rep = _run(tmp_path, base_path=base)
+
+    assert rep.status == "SUCCESS", rep.validation_errors
+    assert rep.base_path_used == str(base)
+    from openpyxl import load_workbook
+
+    wb = load_workbook(rep.output_path)
+    assert wb.worksheets[0]["A1"].value == "BASE_MARK"
+    wb.close()
+    assert idempotency.file_sha256(CTB) == src_sha_before  # A1: source untouched
+
+
+def test_base_path_missing_is_invalid_input(tmp_path):
+    rep = _run(tmp_path, base_path=tmp_path / "nope.xlsx")
+    assert rep.status == "INVALID_INPUT"
+    assert rep.validation_errors
+    assert rep.output_path is None
+    assert not (tmp_path / "out" / "processed").exists()
+    assert not (tmp_path / "state" / "idempotency.json").exists()
+
+
+def test_period_and_today_flow_to_report(tmp_path):
+    rep = _run(tmp_path)
+    assert rep.writable_from == "2026-12-14"
+    assert rep.lock_mode == "config_date_with_structural_guard"
+
+    # config_date mode ignores `today` entirely.
+    other = _run(tmp_path / "other", today="2030-01-01")
+    assert other.writable_from == "2026-12-14"
+    assert other.lock_mode == "config_date_with_structural_guard"
+
+
+def test_idempotency_key_uses_ctb_path_not_base(tmp_path):
+    base1 = _mark_a1(CTB, tmp_path / "base1.xlsx", "BASE_ONE")
+    base2 = _mark_a1(CTB, tmp_path / "base2.xlsx", "BASE_TWO")
+
+    first = _run(tmp_path, base_path=base1)
+    assert first.status == "SUCCESS"
+    second = _run(tmp_path, base_path=base2)
+    assert second.status == "REJECTED"
+    assert second.output_path == first.output_path

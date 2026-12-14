@@ -7,6 +7,7 @@ never leak one into the report.
 """
 from __future__ import annotations
 
+import dataclasses
 import logging
 import secrets
 import shutil
@@ -53,10 +54,16 @@ def run(
     state_path: str | Path,
     force_rerun: bool = False,
     force_reason: str | None = None,
+    base_path: str | Path | None = None,
+    today: str | None = None,
 ) -> RunReport:
     started = _now()
     rid = _new_run_id()
     cpath, ipath = Path(ctb_path), Path(input_path)
+    # v1.10 §2.7: read from the delivered baseline when given, else the source
+    # CTB. Never fall back silently — a missing delivery copy must be loud.
+    read_path = cpath if base_path is None else Path(base_path)
+    base_path_used = None if base_path is None else str(base_path)
     eff_period = period or ""
     psource = "derived" if period is None else "cli"
     key = in_sha = ctb_sha = ""
@@ -84,6 +91,9 @@ def run(
             conflicts=list(plan.conflicts) if plan else [],
             untouched=list(plan.untouched_materials) if plan else [],
             validation_errors=list(errors if errs is None else errs),
+            writable_from=ctb.writable_from if ctb is not None else "",
+            lock_mode=ctb.lock_mode if ctb is not None else "",
+            base_path_used=base_path_used,
             started_at=started,
             finished_at=_now(),
         )
@@ -131,6 +141,11 @@ def run(
         raise ValueError(str(exc)) from exc
 
     try:
+        # A missing baseline is a delivery error, not a reason to read the
+        # source CTB: falling back would silently lose accumulated weeks.
+        if not read_path.is_file():
+            return report("INVALID_INPUT", errs=[f"基线文件不存在: {read_path}"])
+
         # Config is a read-only prerequisite: derive_period needs input_config.
         cfg = load_config(CONFIG_PATH)
         derived = ctb_parser.derive_period(ipath, cfg["input"])
@@ -163,8 +178,11 @@ def run(
         origin = success or (matches[-1] if matches else None)
         retry_of = origin.get("run_id") if origin else None
 
-        # Steps 4-6: parse, validate, plan.
-        ctb = ctb_parser.load_ctb(cpath, cfg["ctb"])
+        # Steps 4-6: parse, validate, plan. The period is injected into the
+        # parse config (§2.7 / G3) so derive_from_today can resolve the
+        # boundary; config_date mode ignores it.
+        ctb_config = dataclasses.replace(cfg["ctb"], period=eff_period)
+        ctb = ctb_parser.load_ctb(read_path, ctb_config, today=today)
         records = ctb_parser.load_input(ipath, cfg["input"])
         result = validate(
             ctb,
@@ -183,11 +201,11 @@ def run(
             | {(sheet, z.row, z.col) for z in plan.zero_cells}
         )
 
-        # Steps 8-9: write then audit.
+        # Steps 8-9: write then audit — both against the baseline actually read.
         dest = ctb_writer.output_path(output_root, eff_period, rid)
-        ctb_writer.apply_plan(cpath, plan, dest, allowed)
+        ctb_writer.apply_plan(read_path, plan, dest, allowed)
         report_dir = Path(output_root) / "reports" / rid
-        ok, diffs = ctb_audit.verify_output(cpath, dest, allowed)
+        ok, diffs = ctb_audit.verify_output(read_path, dest, allowed)
         if ok:
             status = "PARTIAL" if (plan.conflicts or result.warnings) else "SUCCESS"
         else:
