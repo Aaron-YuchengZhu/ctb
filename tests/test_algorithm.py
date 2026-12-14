@@ -135,7 +135,10 @@ def test_material_absent_from_input_keeps_history(counter):
 
 
 def test_target_zero_current_zero_is_zero_cell(counter):
+    """Explicit qty=0 targeting a currently-zero writable cell -> ZeroCell."""
     ctb, records = counter
+    # v1.10: Input must explicitly contain (ZERO_M, 2026-12-21 -> target 2026-12-14).
+    records = records + [InputRecord("ZERO_M", "2026-12-21", 0.0, "2026-12-07", 24)]
     plan = plan_roll_forward(ctb, records, RULES)
     assert any(z.material == "ZERO_M" and z.week == "2026-12-14" for z in plan.zero_cells)
     assert _write_for(plan, "ZERO_M", "2026-12-14") is None
@@ -143,6 +146,7 @@ def test_target_zero_current_zero_is_zero_cell(counter):
 
 def test_allow_zero_write_emits_write_instead_of_zero_cell(counter):
     ctb, records = counter
+    records = records + [InputRecord("ZERO_M", "2026-12-21", 0.0, "2026-12-07", 24)]
     allow = RollForwardRules(**{**RULES.__dict__, "allow_zero_write": True})
     plan = plan_roll_forward(ctb, records, allow)
     w = _write_for(plan, "ZERO_M", "2026-12-14")
@@ -151,8 +155,10 @@ def test_allow_zero_write_emits_write_instead_of_zero_cell(counter):
 
 
 def test_locked_target_difference_conflict_and_no_write(counter):
-    """Locked 2026-11-30 with current=50, target=0 -> one conflict, zero writes."""
+    """Locked 2026-11-30 with current=50, explicit target=0 -> one conflict, zero writes."""
     ctb, records = counter
+    # v1.10: the counter example's LOCK_DIFF_M already has an explicit zero row
+    # at 2026-12-07 (target 2026-11-30), so no extra record is needed.
     plan = plan_roll_forward(ctb, records, RULES)
     locks = [c for c in plan.conflicts if c.kind == "LOCKED_WEEK_TARGET"]
     assert [(c.material_id, c.week_key) for c in locks] == [("LOCK_DIFF_M", "2026-11-30")]
@@ -198,7 +204,8 @@ def test_nov30_whole_week_no_write_and_conflict():
         week_values={**block.week_values, "2026-11-30": 42.0},
         is_ambiguous=block.is_ambiguous,
     )
-    records = [InputRecord("ZERO_M", "2026-11-23", 7.0, "2026-12-07", 99)]
+    # v1.10: source 2026-12-07 -> target 2026-11-30 (locked); explicit value 7 != 42.
+    records = [InputRecord("ZERO_M", "2026-12-07", 7.0, "2026-12-07", 99)]
     plan = plan_roll_forward(ctb, records, RULES)
     locks = [c for c in plan.conflicts if c.kind == "LOCKED_WEEK_TARGET"]
     assert ("ZERO_M", "2026-11-30") in [(c.material_id, c.week_key) for c in locks]
@@ -228,11 +235,10 @@ def test_unknown_and_ambiguous_materials_are_isolated(counter):
 def test_snapshot_counts_match_c2(snapshot):
     ctb, records = snapshot
     plan = plan_roll_forward(ctb, records, RULES)
+    # v1.10: 218 writes identical to v1.9; zero skipped / conflicts are 0 because
+    # uncovered weeks no longer participate (v1.9 produced 1938/138 as side effects).
     assert len(plan.write_ops) == 218
-    # v1.9: only the 28 materials present in Input are visited -> 28 x 77 = 2156
-    # writable cells; the 10 absent materials are skipped whole (770 cells).
-    assert len(plan.zero_cells) == 1938
-    assert len(plan.write_ops) + len(plan.zero_cells) == 2156
+    assert len(plan.zero_cells) == 0
     assert plan.conflicts == ()
     assert len(plan.untouched_materials) == 10
 
@@ -263,56 +269,75 @@ def test_snapshot_cell_by_cell_against_input(snapshot):
     for r in records:
         expected[(r.material_id, r.week_key)] += r.qty
 
-    writable = {w.week_key for w in ctb.weeks if not w.is_locked}
+    week_idx = {w.week_key: w.index for w in ctb.weeks}
     actual = {(w.material_id, w.week_key): w.new_value for w in plan.write_ops}
     input_mats = {r.material_id for r in records}
-    for mid, block in ctb.materials.items():
-        if mid not in input_mats:
-            continue  # v1.9 §1.8.2.1: absent material -> no WriteOp, no ZeroCell
-        for wk in writable:
-            target = expected.get((mid, _monday_shift(wk, 7)), 0.0)
-            if target == 0 and block.week_values.get(wk, 0.0) == 0:
-                assert any(
-                    z.material == mid and z.week == wk and z.col == next(
-                        c.index for c in ctb.weeks if c.week_key == wk
-                    )
-                    for z in plan.zero_cells
-                ), (mid, wk)
-            else:
-                assert actual.get((mid, wk)) == target, (mid, wk, actual.get((mid, wk)), target)
+    # v1.10: only Input-present (material, week) pairs are visited.
+    for (mid, source_week), target in expected.items():
+        wk = _monday_shift(source_week, -7)
+        block = ctb.materials.get(mid)
+        if mid not in input_mats or block is None or wk not in week_idx:
+            continue
+        if week_idx and next(w for w in ctb.weeks if w.week_key == wk).is_locked:
+            continue  # locked: no write; conflict covered elsewhere
+        if target == 0 and block.week_values.get(wk, 0.0) == 0:
+            assert any(
+                z.material == mid and z.week == wk and z.col == week_idx[wk]
+                for z in plan.zero_cells
+            ), (mid, wk)
+        else:
+            assert actual.get((mid, wk)) == target, (mid, wk, actual.get((mid, wk)), target)
 
 
 # ---- LOCKED_WEEK_TARGET count semantics (real-data pattern) -------------------
 
 
 def test_locked_conflict_count_is_exact_not_inclusive(snapshot):
-    """Reproduce the real 420-cell locked region: 282 same, 138 different.
+    """v1.10: conflicts only for Input-present pairs targeting locked, value != current.
 
-    The desensitised sample removed historical values from the locked region,
-    so inject them here; the algorithm must emit EXACTLY 138 conflicts and
-    never write a locked cell.
+    Build exactly 138 Input records whose source week maps into a locked target
+    and whose target value differs from current; another 42 present pairs target
+    locked weeks with target == current (silent). No locked cell is written.
     """
     blob = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
     ctb = _model_from_dict(blob)  # fresh copy; do not mutate the shared module fixture
     locked = [w for w in ctb.weeks if w.is_locked]
     assert len(locked) == 15  # 15 locked weeks x 28 materials = 420
-    mats = list(ctb.materials)[:28]
 
-    for i, mid in enumerate(mats):
+    # Pick 280 (material, locked-week) pairs: 138 differ, 142 same.
+    pairs = []
+    for mid in list(ctb.materials)[:28]:
+        for w in locked:
+            pairs.append((mid, w))
+    assert len(pairs) == 420
+
+    diff_pairs = pairs[:138]
+    same_pairs = pairs[138:280]
+
+    # Normalise all locked current values to 0, then set the 138 "diff" pairs to
+    # 1.0 so target(0) != current(1) yields exactly 138 conflicts.
+    diff_by_mat = defaultdict(list)
+    for mid, w in diff_pairs:
+        diff_by_mat[mid].append(w.week_key)
+    for mid in list(ctb.materials)[:28]:
         block = ctb.materials[mid]
         new_values = dict(block.week_values)
-        for j, w in enumerate(locked):
-            new_values[w.week_key] = 1.0 if i * len(locked) + j < 138 else 0.0
+        for w in locked:
+            new_values[w.week_key] = 0.0
+        for wk in diff_by_mat[mid]:
+            new_values[wk] = 1.0
         ctb.materials[mid] = MaterialBlock(
-            material_id=block.material_id,
-            demand_row=block.demand_row,
-            week_values=new_values,
-            is_ambiguous=block.is_ambiguous,
+            material_id=block.material_id, demand_row=block.demand_row,
+            week_values=new_values, is_ambiguous=block.is_ambiguous,
         )
 
-    # every material present but with only a zero Input row -> locked target 0,
-    # exactly 138 differ from current (v1.9: `[]` would skip every material)
-    records = [InputRecord(mid, "2026-12-07", 0.0, "2026-12-07", 0) for mid in mats]
+    # Each Input record: source = locked target + 7 days; qty=0 targets a value of 0.
+    # For "diff" pairs current=1 -> conflict; for "same" pairs current=0 -> silent.
+    records = []
+    row = 1000
+    for mid, w in diff_pairs + same_pairs:
+        records.append(InputRecord(mid, _monday_shift(w.week_key, 7), 0.0, "2026-12-07", row))
+        row += 1
     plan = plan_roll_forward(ctb, records, RULES)
     locks = [c for c in plan.conflicts if c.kind == "LOCKED_WEEK_TARGET"]
     assert len(locks) == 138
@@ -346,7 +371,7 @@ INPUT_CFG = InputParseConfig(
 
 
 def test_acceptance_real_parser_2156_cells_exact():
-    """ACCEPTANCE (C2): 2156 writable cells, cell-by-cell, via load_ctb/load_input."""
+    """ACCEPTANCE (C2): v1.10 — 218 triples, same as v1.9, via load_ctb/load_input."""
     pytest.importorskip("openpyxl")
     import core.ctb_parser as parser
 
@@ -357,7 +382,6 @@ def test_acceptance_real_parser_2156_cells_exact():
     expected = defaultdict(float)
     for r in records:
         expected[(r.material_id, r.week_key)] += r.qty
-    writable = {w.week_key: w.index for w in ctb.weeks if not w.is_locked}
     input_mats = {r.material_id for r in records}
 
     covered = defaultdict(list)
@@ -366,15 +390,20 @@ def test_acceptance_real_parser_2156_cells_exact():
     for z in plan.zero_cells:
         covered[(z.material, z.week)].append(0.0)
 
-    assert len(covered) == 2156  # v1.9: 28 present materials x 77 writable weeks
-    for mid in input_mats:
-        for wk, col in writable.items():
-            target = expected.get((mid, _monday_shift(wk, 7)), 0.0)
-            assert covered.get((mid, wk)) == [target], (mid, wk, target)
-            assert all(z.col == col for z in plan.zero_cells if z.material == mid and z.week == wk)
-
-    n_input_cells = sum(1 for k in covered if k[0] in input_mats)
-    assert n_input_cells == 2156
+    # v1.10: only Input-present (material, week) pairs -> 218 write triples;
+    # no ZeroCell (no uncovered-week zeros), no conflicts, 10 untouched materials.
+    assert len(covered) == 218
+    assert len(plan.zero_cells) == 0
+    assert plan.conflicts == ()
+    assert len(plan.untouched_materials) == 10
+    for (mid, source), target in expected.items():
+        wk = _monday_shift(source, -7)
+        if mid not in input_mats:
+            continue
+        wcol = next((w for w in ctb.weeks if w.week_key == wk), None)
+        if wcol is None or wcol.is_locked:
+            continue
+        assert covered.get((mid, wk)) == [target], (mid, wk, target)
     assert sum(1 for w in plan.write_ops if w.material_id in input_mats) == 218
 
 
@@ -395,3 +424,114 @@ def test_acceptance_real_parser_locked_and_boundary():
     # 原表最晚 Input 日 2028-05-29 -> 目标 2028-05-22，仍在 CTB 周列内。
     # 脱敏样本 Input 只到 2027-08-09，故该具体写入由 counter_example 的 RIGHT_M 覆盖。
     assert "2028-05-22" in all_weeks
+
+
+# ---- v1.10 反例护栏（scope=input_present_only）---------------------------------
+
+
+def test_short_input_does_not_clear_uncovered_weeks(snapshot):
+    """Input 截断到 5 周：未覆盖的可写周零 WriteOp（v1.9 会写 51 条清零）。"""
+    ctb, records = snapshot
+    first5 = sorted({r.week_key for r in records})[:5]
+    short = [r for r in records if r.week_key in first5]
+    writable = {w.week_key for w in ctb.weeks if not w.is_locked}
+    covered_targets = {_monday_shift(r.week_key, -7) for r in short}
+
+    plan = plan_roll_forward(ctb, short, RULES)
+    # Every write must target an Input-covered week; no clear on uncovered weeks.
+    uncovered_clears = [
+        w for w in plan.write_ops
+        if w.week_key in writable
+        and w.week_key not in covered_targets
+        and w.new_value == 0.0 and w.old_value != 0.0
+    ]
+    assert uncovered_clears == []
+    assert len(plan.zero_cells) == 0
+    # Contrast: legacy all_ctb_weeks reproduces the 51-clear bug.
+    legacy_rules = RollForwardRules(**{**RULES.__dict__, "scope": "all_ctb_weeks"})
+    legacy = plan_roll_forward(ctb, short, legacy_rules)
+    legacy_clears = [
+        w for w in legacy.write_ops
+        if w.new_value == 0.0 and w.old_value != 0.0
+    ]
+    assert len(legacy_clears) == 51
+
+
+def test_explicit_zero_with_nonzero_current_is_a_clear_write():
+    """显式 qty=0、目标现值非 0 -> 一条 WriteOp 写 0。"""
+    ctb = _model_from_dict({
+        "ctb": {
+            "sheet_name": "S", "header_row": 2, "material_col": 5, "warnings": [],
+            "weeks": [
+                {"index": 1, "week_key": "2026-12-07", "raw_header": "2026-12-07", "is_locked": False},
+                {"index": 2, "week_key": "2026-12-14", "raw_header": "2026-12-14", "is_locked": False},
+            ],
+        },
+        "materials": {
+            "M": {
+                "material_id": "M", "demand_row": 3, "is_ambiguous": False,
+                "week_values": {"2026-12-07": 500.0, "2026-12-14": 0.0},
+            }
+        },
+    })
+    records = [InputRecord("M", "2026-12-14", 0.0, "2026-12-07", 1)]
+    plan = plan_roll_forward(ctb, records, RULES)
+    assert [w.new_value for w in plan.write_ops] == [0.0]
+    assert plan.write_ops[0].old_value == 500.0
+    assert plan.zero_cells == ()
+
+
+def test_unmentioned_week_with_nonzero_current_has_no_write():
+    """Input 无该 (物料,周) 记录、目标现值非 0 -> 无 WriteOp。"""
+    ctb = _model_from_dict({
+        "ctb": {
+            "sheet_name": "S", "header_row": 2, "material_col": 5, "warnings": [],
+            "weeks": [
+                {"index": 1, "week_key": "2026-12-07", "raw_header": "2026-12-07", "is_locked": False},
+                {"index": 2, "week_key": "2026-12-14", "raw_header": "2026-12-14", "is_locked": False},
+            ],
+        },
+        "materials": {
+            "M": {
+                "material_id": "M", "demand_row": 3, "is_ambiguous": False,
+                "week_values": {"2026-12-07": 500.0, "2026-12-14": 0.0},
+            }
+        },
+    })
+    # Input mentions M but only at a week whose target (2026-12-14) is currently 0.
+    # Week 2026-12-07 (current=500) is never mentioned -> must stay untouched.
+    records = [InputRecord("M", "2026-12-21", 7.0, "2026-12-07", 1)]
+    plan = plan_roll_forward(ctb, records, RULES)
+    # Only 2026-12-14 is written; 2026-12-07 (current=500, unmentioned) untouched.
+    assert [(w.week_key, w.new_value) for w in plan.write_ops] == [("2026-12-14", 7.0)]
+    assert not any(z.week == "2026-12-07" for z in plan.zero_cells)
+    # Truly absent material with nonzero history -> whole block untouched.
+    ctb.materials["ABS"] = MaterialBlock("ABS", 4, {"2026-12-07": 999.0}, False)
+    empty = plan_roll_forward(ctb, [InputRecord("M", "2026-12-21", 7.0, "2026-12-07", 2)], RULES)
+    assert not any(w.material_id == "ABS" for w in empty.write_ops)
+    assert "ABS" in empty.untouched_materials
+    assert not any(c.material_id == "ABS" for c in empty.conflicts)
+
+
+def test_locked_target_explicit_conflict_is_exactly_one():
+    """Input 记录其前移目标落锁定周且值 != 现值 -> 恰好 1 条 LOCKED_WEEK_TARGET。"""
+    ctb = _model_from_dict({
+        "ctb": {
+            "sheet_name": "S", "header_row": 2, "material_col": 5, "warnings": [],
+            "weeks": [
+                {"index": 1, "week_key": "2026-11-30", "raw_header": "2026-11-30", "is_locked": True},
+                {"index": 2, "week_key": "2026-12-07", "raw_header": "2026-12-07", "is_locked": False},
+            ],
+        },
+        "materials": {
+            "M": {
+                "material_id": "M", "demand_row": 3, "is_ambiguous": False,
+                "week_values": {"2026-11-30": 100.0, "2026-12-07": 0.0},
+            }
+        },
+    })
+    records = [InputRecord("M", "2026-12-07", 0.0, "2026-12-07", 1)]  # target 2026-11-30, 0 != 100
+    plan = plan_roll_forward(ctb, records, RULES)
+    locks = [c for c in plan.conflicts if c.kind == "LOCKED_WEEK_TARGET"]
+    assert [(c.material_id, c.week_key) for c in locks] == [("M", "2026-11-30")]
+    assert plan.write_ops == ()

@@ -1,13 +1,16 @@
-"""P1-5: pure roll-forward planner (contract v1.8 §1.8.2 / §2.3).
+"""P1-5: pure roll-forward planner (contract v1.10 §1.8.2 / §2.3).
 
 Pure function: no file IO, no openpyxl, no env, no network; deterministic.
 
 Semantics (§1.8.2): each CTB target week T is fed by the Input week T+7
 ("backward" shift: this week's demand is written to the previous week's
-column). Iterating CTB weeks (not input weeks) is what makes the zero-cell
-audit complete: every writable CTB cell is either a WriteOp or a ZeroCell.
-Lock state is carried by ``WeekColumn.is_locked`` (parser derives it from
-config ``writable_from``), so this module needs no config.
+column). By default (``rules.scope == "input_present_only"``) only (material,
+week) pairs actually present in Input are visited — absence means "no data",
+never "zero"; unmentioned weeks are not written. The legacy
+``scope == "all_ctb_weeks"`` walks every CTB week and treats uncovered weeks
+as 0 (configurable, off by default). Lock state is carried by
+``WeekColumn.is_locked`` (parser derives it from config ``writable_from``),
+so this module needs no config.
 """
 from __future__ import annotations
 
@@ -36,13 +39,16 @@ def plan_roll_forward(
     records: list[InputRecord],
     rules: RollForwardRules,
 ) -> RollForwardPlan:
-    """Compute the write plan for all CTB materials/weeks from Input records.
+    """Compute the write plan from Input records.
 
     ``records`` are aggregated per (material, Monday week) by the parser;
     duplicate weeks for a material are summed here too. Only materials present in
     both CTB and Input are visited (v1.9 §1.8.2.1): a material absent from Input
     keeps its history untouched — absence means "no data", not "zero demand".
-    A bad material yields a Conflict, never an abort.
+    With the default ``scope="input_present_only"`` only Input-present (material,
+    week) pairs are visited; uncovered weeks are never treated as 0. The legacy
+    ``scope="all_ctb_weeks"`` keeps the v1.9 behaviour. A bad material yields a
+    Conflict, never an abort.
     """
     week_sum: dict[tuple[str, str], float] = {}
     source_row: dict[tuple[str, str], int] = {}
@@ -127,10 +133,24 @@ def plan_roll_forward(
             )
             continue
         try:
-            for target in ctb.weeks:
-                t_key = target.week_key
-                source_week = _week_plus(_SHIFT_DAYS, t_key)
-                target_value = week_sum.get((mid, source_week), 0.0)
+            if rules.scope == "all_ctb_weeks":
+                # v1.9 legacy: every CTB week, uncovered source weeks are 0.
+                cells = [
+                    (t.week_key, _week_plus(_SHIFT_DAYS, t.week_key),
+                     week_sum.get((mid, _week_plus(_SHIFT_DAYS, t.week_key)), 0.0))
+                    for t in ctb.weeks
+                ]
+            else:
+                # v1.10 default: only Input-present (material, week) pairs.
+                # A missing key means "no data" — never write a 0 for it.
+                cells = [
+                    (_week_plus(-_SHIFT_DAYS, src), src, val)
+                    for (mat, src), val in sorted(week_sum.items())
+                    if mat == mid and _week_plus(-_SHIFT_DAYS, src) in week_by_key
+                ]
+
+            for t_key, source_week, target_value in cells:
+                target = week_by_key[t_key]
                 current_value = block.week_values.get(t_key, 0.0)
 
                 if target.is_locked:
