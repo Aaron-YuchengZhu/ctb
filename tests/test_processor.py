@@ -201,7 +201,70 @@ def test_success_then_failed_still_rejected(tmp_path):
     assert any("later_failed" in e or first.run_id in e for e in rep.validation_errors)
 
 
-# 8. Force rerun
+# 9. C8-6 累积不丢：第二批以上一批的交付副本为基线，已写入的格不会被回退
+def test_second_batch_keeps_first_batch_writes(tmp_path):
+    """C8-6：base_path 指向上一批产物时，已写入的格保持不动。
+
+    反例对照：base_path=None（回到源 CTB）时同一格退回旧值，证明是基线在承载累积。
+    用「第二批 Input 里没有该物料」来模拟下一批只覆盖部分物料——按 v1.9 缺席物料整块
+    跳过，若没有基线，CTB 里那一格会停在旧值。
+    """
+    from openpyxl import load_workbook
+
+    MARK = 111
+    probe = _run(tmp_path / "probe", state_path=tmp_path / "probe" / "state" / "idem.json")
+    op = probe.changes[0]
+    row, col, expected = op.row, op.col, op.new_value
+    assert expected != MARK
+
+    # 上一批还没写过这一格：旧文件里该格是 MARK
+    older = tmp_path / "older.xlsx"
+    shutil.copy(CTB, older)
+    wb = load_workbook(older)
+    wb.worksheets[0].cell(row=row, column=col).value = MARK
+    wb.save(older)
+    wb.close()
+
+    # 第一批：以 older 为源，写下 expected
+    b1 = _run(tmp_path / "b1", ctb_path=older,
+              state_path=tmp_path / "b1" / "state" / "idem.json")
+    assert b1.status == "SUCCESS", b1.validation_errors
+    wb = load_workbook(b1.output_path)
+    assert wb.worksheets[0].cell(row=row, column=col).value == expected
+    wb.close()
+
+    # 第二批 Input：把该物料整行删掉 → 本批不涉及它
+    narrow = tmp_path / "input_narrow.xlsx"
+    shutil.copy(INPUT, narrow)
+    wb = load_workbook(narrow)
+    ws = wb.worksheets[0]
+    mat_col = 9
+    for r in range(ws.max_row, 0, -1):
+        if str(ws.cell(row=r, column=mat_col).value or "").strip() == op.material_id:
+            ws.delete_rows(r)
+    wb.save(narrow)
+    wb.close()
+
+    # 接基线：该格保持第一批写入的值（累积不丢）
+    b2 = _run(tmp_path / "b2", ctb_path=older, input_path=narrow,
+              base_path=b1.output_path,
+              state_path=tmp_path / "b2" / "state" / "idem.json")
+    assert b2.status == "SUCCESS", b2.validation_errors
+    assert b2.base_path_used == str(b1.output_path)
+    wb = load_workbook(b2.output_path)
+    assert wb.worksheets[0].cell(row=row, column=col).value == expected
+    wb.close()
+
+    # 反例对照：不接基线 → 退回 older 里的 MARK，证明累积确实来自 base_path
+    b3 = _run(tmp_path / "b3", ctb_path=older, input_path=narrow,
+              state_path=tmp_path / "b3" / "state" / "idem.json")
+    assert b3.status == "SUCCESS", b3.validation_errors
+    wb = load_workbook(b3.output_path)
+    assert wb.worksheets[0].cell(row=row, column=col).value == MARK
+    wb.close()
+
+
+# 10. Force rerun
 def test_force_rerun(tmp_path):
     first = _run(tmp_path)
     with pytest.raises(ValueError):
