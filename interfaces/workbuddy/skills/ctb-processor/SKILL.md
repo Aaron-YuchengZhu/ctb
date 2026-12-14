@@ -47,6 +47,15 @@ result = run_demand_roll_forward(ctb_path, input_path, period=None)  # period �
 - **`INVALID_INPUT`**：转述 `message`，并列出 `errors` 里的原因，提示使用者检查输入后重试。
 - **`FAILED`**：转述 `message` 与 `errors`，明确说明未生成有效输出。
 
+## 定时目录模式（自动化触发）
+
+当由定时任务触发、且给出的是**输入目录**而非两个文件时，走本模式，不再向使用者索取路径：
+
+- 唯一入口：`python interfaces/workbuddy/periodic_run.py <输入目录> [期次]`（期次可省略，留空自动推导）。
+- 外壳在目录里确定性地各取一份 CTB（文件名含 `ctb`）与要货计划（文件名含「要货计划回复」）；两类必须各恰好一份，含糊即报 `INVALID_INPUT`，不猜测、不读文件内容。
+- 外壳只调 adapter、不改任何返回字段；成功或部分成功后，把本次产物覆盖到固定交付副本 `output/交付副本/CTB_最新已更新.xlsx`，历史留档（按 run_id）保持不动。
+- 定时触发同样按上面五状态分支转述，并念出实际 `period` 与 `period_source`；`PARTIAL` 必须提示核对 conflicts.csv；`REJECTED` 不重复执行。
+
 ## 硬禁止条款
 
 以下条款为硬性约束，任何情况下都不得违反：
