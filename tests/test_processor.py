@@ -266,6 +266,12 @@ def test_base_path_used_for_read_and_audit(tmp_path):
     assert idempotency.file_sha256(CTB) == src_sha_before  # A1: source untouched
 
 
+def test_base_path_used_none_when_no_base(tmp_path):
+    """base_path 未指定时 base_path_used 必须是 None（不是 ""，也不是假值）。"""
+    rep = _run(tmp_path)
+    assert rep.base_path_used is None
+
+
 def test_base_path_missing_is_invalid_input(tmp_path):
     rep = _run(tmp_path, base_path=tmp_path / "nope.xlsx")
     assert rep.status == "INVALID_INPUT"
