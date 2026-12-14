@@ -579,6 +579,7 @@ def record(state_path, record: RunRecord) -> None      # 原子写
 
 ```python
 writable_from: str = ""          # 本次生效的可写起点（ISO 周一）；从 CtbModel 带入
+                                #   REJECTED/INVALID_INPUT/FAILED 时为 ""（未解析 CTB 即返回，无可写起点）
 lock_mode: str = ""              # 实际使用的 LockBoundaryRule.mode（唯一真值，不另存配置）
 base_path_used: str | None = None  # 实际读取的 CTB 基线；None = 用的 ctb_path
 ```
@@ -669,7 +670,7 @@ def run_demand_roll_forward(
 ```
 
 - **绝不抛未捕获异常给 Skill**：全部转成 `status=FAILED` + `errors`。
-- **v1.10 字段只增不减**：`base_path_used`（实际读取的基线路径，`str`）与 `writable_from`（本次生效的可写起点，`str`）两个新键。Skill 必须念出 `writable_from` 与 `period`，让用户能核对"这批数据落在哪一周"。
+- **v1.10 字段只增不减**：`base_path_used`（实际读取的基线路径，`str`）与 `writable_from`（本次生效的可写起点，`str`）两个新键。`SUCCESS`/`PARTIAL` 时 Skill 必须念出 `writable_from` 与 `period`，让用户能核对"这批数据落在哪一周"；`REJECTED`/`INVALID_INPUT`/`FAILED` 时 `writable_from` 为空串 `""`（这三种状态在解析 CTB 之前即返回，没有"本次可写起点"），不得念出、也不得补一个值。
 - `status` 与 `message` 必须与 CLI 同源（同一个 `RunReport`），不得各自编造。
 
 ---
