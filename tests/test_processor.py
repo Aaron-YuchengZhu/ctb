@@ -87,11 +87,20 @@ def test_partial_conflict(tmp_path, monkeypatch):
             processed_materials=plan.processed_materials, notes=plan.notes,
         )
 
+    # A5 对照基线：先在不注入冲突时跑一遍，取正常物料应有的写入
+    baseline = _run(tmp_path / "baseline",
+                    state_path=tmp_path / "baseline" / "state" / "idem.json")
     monkeypatch.setattr(processor, "plan_roll_forward", with_conflict)
-    rep = _run(tmp_path)
+    rep = _run(tmp_path, state_path=tmp_path / "state" / "idem.json")
     assert rep.status == "PARTIAL"
     assert rep.conflicts and any(c.material_id == "UNKNOWN" for c in rep.conflicts)
     assert rep.output_path and Path(rep.output_path).is_file()
+    # A5：单个冲突不影响正常物料——写入格与无冲突时完全相同
+    assert baseline.status == "SUCCESS", baseline.validation_errors
+    assert len(rep.changes) == len(baseline.changes) > 0
+    assert [(c.material_id, c.week_key, c.new_value) for c in rep.changes] == [
+        (c.material_id, c.week_key, c.new_value) for c in baseline.changes
+    ]
 
 
 # 3. Idempotent rejection

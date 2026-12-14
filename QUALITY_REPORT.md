@@ -176,4 +176,18 @@ PYTHONPATH=".;C:/Users/Administrator/miniconda3/Lib/site-packages;C:/Users/Admin
 - 判定：**这是测试用例设计缺陷，不是产品回归**。已提交的 `8215497` 仍为 214 passed、真实样例 218/0/0/10 通过。我此前的独立累积校验之所以通过，正是因为第二批中和了该物料的需求行，让 base_path 成为该周取值的唯一来源。
 - 建议：修正该测试（第二批中和该物料/周的需求，使写入不再由输入重新推导）后再提交，或暂不提交；**不要按现状提交一个必失败的测试**。P3-3 仍计为未闭合。
 
-（本报告仅在被审项目根目录生成，未修改任何源代码，未提交。）
+## 9. 最终确认运行（edca51e，2026-12-14 13:25 +0800）
+
+PD 冻结交付 HEAD 为 `edca51e`（C8-6 仓库内回归测试已补）。确认时实测仓库 HEAD 为 `3a9fa12`，比 `edca51e` 只多一个文档提交（`QUALITY_REPORT.md` + `docs/API_CONTRACTS.md` 一行措辞），**无 `.py` / `.yaml` 改动**，功能代码与 `edca51e` 完全一致；工作树干净（先前 PA 的 API_CONTRACTS 未提交改动已随该提交纳入）。
+
+| 确认项 | 命令 / 方法 | 结果 |
+|---|---|---|
+| 全量测试 | 申请指定命令，`--basetemp=.../ctb_bt_audit_edca51e` | **215 passed in 30.17s**（exit 0），含新增 `test_second_batch_keeps_first_batch_writes` |
+| C8-6 仓库内回归 | `git show edca51e:tests/test_processor.py` 核测试体 + 全量运行 | 测试已修正我先前指出缺陷：第二批 Input 删除该物料全部 mat_col=9 的行（模拟只覆盖部分物料），base=第一批产物时目标格保持写入值、无 base 时退回 MARK；`SUCCESS` 断言齐全，**PASS** |
+| 真实样例 × 3 日期 | 独立脚本直接调 `processor.run(period='2026-12-07', ...)` | today=2026-12-14→218 写 / 0 冲突 / 0 零跳 / 10 未更新 / writable_from=2026-12-14；today=2027-01-11→**203** / writable_from=2027-01-11；today=2027-02-08→**175** / writable_from=2027-02-08；三档 lock_mode 均 `derive_from_today` |
+| A1 源字节不变 | 运行前后 sha256 比对真实 CTB | 一致（`bb17145b88bb48eb…`） |
+| 断言只增不减 | `git grep '^def test_' / 'assert ' edca51e` | 187 测试 / 495 断言（158/407 → 187/495），无放松 |
+
+**确认结论（冻结 HEAD `edca51e`）：PASS。** P2-1（交付副本配置化）、P3-1（切 derive_from_today）、P3-2（目标冻结）、P3-3（C8-6 仓库内回归）全部闭合；无 P0/P1/P2。残留仅记录性事项：HEAD 在确认时已到 `3a9fa12`（文档提交，功能代码相同），不影响结论。
+
+（本报告仅记录验收证据，未修改任何源代码；此前由 PD 提交纳入版本库。）

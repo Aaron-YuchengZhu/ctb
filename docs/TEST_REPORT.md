@@ -89,7 +89,7 @@ python -m pytest tests\ -q --basetemp=C:\Users\<you>\AppData\Local\Temp\ctb_bt
 | A3 公式格未写入 | PASS | 19775 个公式格按 `ArrayFormula(text+ref)` 比对，0 变化 |
 | A4 成功批次不重复执行 | PASS | 连跑第二次 SUCCESS → 退出码 2、`processed/` 始终 1 文件 |
 | A4b PARTIAL/FAILED 可重跑 | PASS | `tests/test_processor.py::test_partial_then_rerun_allowed_a4b`：PARTIAL 连跑第二次仍 PARTIAL、新 run_id、`retry_of` 指向首次；真实样例 state 链 d5cd3f→dc637e→d77dea… 佐证 |
-| A5 部分冲突不阻塞正常物料 | PASS | 真实样例 138 条冲突下仍写入 218 格 |
+| A5 部分冲突不阻塞正常物料 | PASS | `tests/test_processor.py::test_partial_conflict`：注入 1 个冲突物料后状态 PARTIAL，正常物料的写入格与无冲突基线逐格相同（夹具构造，不引用 v1.9 的 138 条口径） |
 | A6 无伪造测试结果 | PASS | Auditor 逐条核对：无 skip 核心断言、无硬编码 expected；真实解析器路径单独存在（`test_acceptance_real_parser_2156_cells_exact`） |
 | A7 依赖版本锁定 | PASS | `requirements.txt` 全部 `==` |
 | A8 两条路径共享同一 core | PASS | adapter 只做 `asdict` 搬运，零业务逻辑；两者 import 同一 `processor.run` |
