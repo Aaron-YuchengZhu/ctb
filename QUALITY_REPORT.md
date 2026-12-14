@@ -207,3 +207,17 @@ PD 先后给出 `3a9fa12` 与 `4a8540c` 两个「最终冻结」HEAD；以最新
 **最终结论（冻结 HEAD `4a8540c`，亦适用于 `3a9fa12`）：PASS。** 无 P0/P1/P2；P2-1、P3-1、P3-2、P3-3 全部闭合。两 HEAD 功能代码完全一致，差异仅在测试断言加强与文档，任一作为交付 HEAD 均可放行。
 
 （本报告仅记录验收证据，未修改任何源代码；此前由 PD 提交纳入版本库。）
+
+## 11. 交付 HEAD 最终对齐（004e707，2026-12-14 13:43 +0800）
+
+（本节由 PD 追加，用于记录 HEAD 对齐，非 Auditor 重跑结论。）本报告 §9 的冻结 HEAD 是 `edca51e`、§10 是 `4a8540c`；此后仓库又前移两步，最终交付 HEAD 为 **`004e707`**。本节的三个提交均由 PD 事后追加，**不含产品代码与配置改动**，故 §9/§10 的 PASS 结论继续成立，无需重新验收。
+
+| 提交 | 内容 | 是否影响产品代码 |
+|---|---|---|
+| `d2c8f4a` | `interfaces/workbuddy/skills/ctb-processor/SKILL.md` 定时入口改写为 `python -m interfaces.workbuddy.periodic_run`，字段清单补 `base_path_used` / `writable_from` | 否（Markdown） |
+| `004e707` | `docs/TEST_REPORT.md`（:10 结论、:34 分布标题、:111 扩展性复跑、分布表 `test_processor.py` 16→17）与 `README.md:80` 计数 214→215 | 否（Markdown） |
+| `3cd3bd9` | `docs/E2E_REPORT.md` 新增 §7.1 窄输入复验（3/5/10 周 → 2/9/43 写入，落在未覆盖周 0） | 否（Markdown） |
+
+**核对结果**：`3a9fa12..004e707` 的差异只有 `QUALITY_REPORT.md`、`docs/*.md`、`README.md`、`SKILL.md` 与 `tests/test_processor.py`（A5 断言加强），**无 `.py` 产品代码、无 `.yaml` 配置**。全量 `215 passed`（`--collect-only` 逐文件：parser 31 / validator 26 / algorithm 22 / config_loader 20 / cli 18 / processor 17 / workbuddy_adapter 16 / idempotency 15 / force_rerun 12 / audit 9 / writer 8 / models 7 / skeleton 5 / periodic_run 5 / manual_entry 4），工作树干净，`origin/master` 同步。
+
+**最终结论（冻结交付 HEAD `004e707`）：PASS。** 无 P0/P1/P2；P2-1、P3-1、P3-2、P3-3 全部闭合。`edca51e` / `3a9fa12` / `4a8540c` / `004e707` 四者产品代码完全一致，任一均可作为交付 HEAD；本节为唯一有效冻结值。
