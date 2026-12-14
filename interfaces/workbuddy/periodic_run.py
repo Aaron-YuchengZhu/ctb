@@ -17,9 +17,10 @@ import sys
 from pathlib import Path
 
 from interfaces.workbuddy_adapter import run_demand_roll_forward
+from core.config_loader import load_config
 
-# 固定交付副本：历史留档 output/processed/ 保持不动，这里只维护一个固定名供业务直接取用。
-_DELIVERY_NAME = "CTB_最新已更新.xlsx"
+# 固定交付副本目录与文件名来自 config.yaml 的 output.delivery_dir / output.delivery_name
+# （v1.10：不再硬编码中文路径）；历史留档 output/processed/ 保持不动。
 _EXIT_BY_STATUS = {
     "SUCCESS": 0, "PARTIAL": 1, "REJECTED": 2,
     "INVALID_INPUT": 3, "FAILED": 4,
@@ -46,9 +47,24 @@ def locate_inputs(directory: str | Path) -> tuple[Path, Path]:
     return ctb[0], inp[0]
 
 
-def resolve_base(output_root: str | Path) -> Path | None:
+def _delivery_spec(output_root: str | Path | None = None) -> tuple[Path, str]:
+    """交付副本目录与文件名来自 config.yaml（v1.10，不硬编码中文路径）。
+
+    config 的 output.delivery_dir 是相对项目根的路径；给定 output_root 时
+    （测试用临时根），落到 <output_root>/<delivery_dir 的末段>/<delivery_name>。
+    """
+    cfg = load_config(_project_root() / "config" / "config.yaml")
+    name = str(cfg["delivery_name"])
+    if output_root is None:
+        return _project_root() / str(cfg["delivery_dir"]), name
+    tail = Path(str(cfg["delivery_dir"])).name
+    return Path(output_root) / tail, name
+
+
+def resolve_base(output_root: str | Path | None = None) -> Path | None:
     """交付副本存在→返回其路径；不存在→None（首次运行，回退源母本）。"""
-    path = Path(output_root) / "交付副本" / _DELIVERY_NAME
+    directory, name = _delivery_spec(output_root)
+    path = directory / name
     return path if path.is_file() else None
 
 
@@ -91,10 +107,10 @@ def main(argv: list[str] | None = None) -> int:
         return 3
 
     try:
-        root = _project_root() / "output"
-        base = resolve_base(root)
+        base = resolve_base()
         result = run_demand_roll_forward(ctb, inp, period, base_path=base, today=today)
-        delivery = root / "交付副本" / _DELIVERY_NAME
+        delivery, name = _delivery_spec()
+        delivery = delivery / name
         payload = {"adapter_result": result, "delivery_path": deliver(result, delivery)}
         print(json.dumps(payload, ensure_ascii=False, default=str))
         return _EXIT_BY_STATUS.get(result["status"], 4)

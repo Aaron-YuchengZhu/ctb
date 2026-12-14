@@ -11,9 +11,12 @@ excel:
     value: "Demand"
     group_size: 3
   lock_rule:
-    mode: config_date_with_structural_guard   # 唯一支持模式（契约 §1.8.3）
-    locked_through: "2026-12-07"
-    writable_from: "2026-12-14"
+    # v1.10 定期更新：锁边界按当期运行日推导（契约 §1.8.4），不再写死日期。
+    #   writable_from = max(period + 7, today 所在周一)；locked_through = writable_from - 7
+    # 若改回固定日期：mode 写 config_date_with_structural_guard，并填下面两个日期。
+    mode: derive_from_today
+    locked_through: null
+    writable_from: null
     on_missing: reject
 
 period:
@@ -38,12 +41,15 @@ roll_forward:
   allow_zero_write: false
   require_integer: true
   take_type: "要货"
+  scope: input_present_only   # v1.10：只算 Input 里存在的 (物料,周) 对
 
 output:
   processed_dir: output/processed
   reports_dir: output/reports
   archive_dir: output/archive
   filename_template: "CTB_{period}_{run_id}.xlsx"
+  delivery_dir: output/交付副本          # v1.10：固定交付副本目录
+  delivery_name: "CTB_最新已更新.xlsx"   # v1.10：下一批的基线文件
 
 logging:
   level: INFO

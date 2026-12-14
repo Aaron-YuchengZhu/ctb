@@ -39,6 +39,7 @@ class InvalidInputError(CTBError):
 
 
 _LOCK_MODES = ("config_date_with_structural_guard", "derive_from_today")
+_SCOPES = ("input_present_only", "all_ctb_weeks")
 
 
 def _mapping(value: Any, path: str) -> dict[str, Any]:
@@ -183,11 +184,23 @@ def load_config(path: str | Path) -> dict[str, object]:
         allow_zero_write=_require(roll, "allow_zero_write", bool, "roll_forward"),
         require_integer=_require(roll, "require_integer", bool, "roll_forward"),
         take_type=_require(roll, "take_type", str, "roll_forward"),
+        scope=_require(roll, "scope", str, "roll_forward"),
     )
+    if roll_rules.scope not in _SCOPES:
+        raise InvalidInputError(
+            f"roll_forward.scope 必须是 {_SCOPES!r} 之一，实际为 {roll_rules.scope!r}"
+        )
+
+    # v1.10: 固定交付副本的两键（periodic_run 读，不再硬编码中文路径）。
+    output = _section(data, "output")
+    delivery_dir = _require(output, "delivery_dir", str, "output")
+    delivery_name = _require(output, "delivery_name", str, "output")
 
     return {
         "ctb": ctb_config,
         "input": input_config,
         "roll_forward": roll_rules,
+        "delivery_dir": delivery_dir,
+        "delivery_name": delivery_name,
         "raw": data,
     }
