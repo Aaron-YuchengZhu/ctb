@@ -38,13 +38,37 @@ pip install -r requirements.txt
 | `output/processed/` | 生成的 CTB 文件，文件名 `CTB_<期次>_<run_id>.xlsx` |
 | `output/reports/<run_id>/` | `changes.csv`、`conflicts.csv`、`untouched.csv`、`report.md` |
 | `output/archive/failed_<run_id>/` | FAILED 运行的隔离产物 |
+| `output/交付副本/<delivery_name>` | 固定交付副本，仅 SUCCESS/PARTIAL 覆盖（路径见 `config.yaml`） |
 | `runtime/state/idempotency.json` | 幂等记录 |
 
 相关文档：`BUSINESS_RULES.md`（业务规则）、`USER_GUIDE.md`（日常操作）、`TEST_REPORT.md`（测试报告）、`E2E_REPORT.md`（真实样例端到端验收）。
 
 原始 CTB 文件永远只读：写入走新文件，源文件字节不变（每次运行可用 `sha256sum` 前后比对自证）。
 
-## 5. 运行测试时的坑（重要）
+## 5. 每周定时运行（Windows 任务计划程序）
+
+定期更新用目录模式，参数只有一个目录：
+
+```bat
+cd /d F:\WorkSpace\XR项目部\ctb-processor
+python interfaces\workbuddy\periodic_run.py "F:\WorkSpace\XR项目部\每周输入"
+```
+
+配置任务计划程序：
+
+1. 「创建基本任务」→ 触发器选每周、指定星期与时间。
+2. 操作选「启动程序」，程序填 `cmd.exe`，参数填：
+   `/c cd /d F:\...\ctb-processor && python interfaces\workbuddy\periodic_run.py "F:\...\每周输入" >> logs\periodic.log 2>&1`
+3. 「起始于」填项目根目录。
+4. 勾选「不管用户是否登录都要运行」时注意：脚本不能依赖交互式 `pause`，`periodic_run.py` 本身不 pause。
+
+前提：`config/config.yaml` 的 `lock_rule.mode` 必须是 `derive_from_today`。写死日期的 `config_date_with_structural_guard` 只适合一次性交付，日期一过就会往已发货周写。
+
+**目录约定**：该目录里每周只放一份 CTB、一份要货回复（各一个），跑完把上一周的移走；`~$` 临时文件与「要货计划统计」会被自动忽略，但同名两份会让工具报错而不是猜。
+
+退出码同手工路径（0/1/2/3/4）。任务计划程序里可以按退出码 1/3/4 配置「失败时发邮件」之类的告警。
+
+## 6. 运行测试时的坑（重要）
 
 在 F 盘等路径上，pytest 默认临时目录会撞名，报
 `OSError: could not create numbered dir with prefix 'pytest-...' after 20 tries`。

@@ -73,9 +73,24 @@
 
 ## 6. 环境备注
 
-F 盘上 pytest 默认临时目录会撞名（`could not create numbered dir with prefix ... after 20 tries`），必须用固定 `--basetemp`。详见 `docs/INSTALL.md` §5。
+F 盘上 pytest 默认临时目录会撞名（`could not create numbered dir with prefix ... after 20 tries`），必须用固定 `--basetemp`。详见 `docs/INSTALL.md` §6。
 
-## 7. 未覆盖
+## 7. 契约 v1.10 定期更新模式复验（HEAD 本轮）
+
+锁边界切 `derive_from_today` 后，同一批真实数据（CTB 12.3 + 要货计划回复 12.7，期次 2026-12-07）注入不同 today：
+
+| today | writable_from | 写入 | 零值跳过 | 冲突 | 未更新 |
+|---|---|---|---|---|---|
+| 2026-12-14 | 2026-12-14 | 218 | 0 | 0 | 10 |
+| 2027-01-11 | 2027-01-11 | 203 | 0 | 0 | 10 |
+| 2027-02-08 | 2027-02-08 | 175 | 0 | 0 | 10 |
+
+- 写入数随时间前移而下降，证明已发货周被自动划入锁定区。`config_date_with_structural_guard` 下这张表会恒为 218，所以生产 `config/config.yaml` 已切 `derive_from_today`。
+- 零值跳过与冲突均为 0，是 `scope: input_present_only` 的结果：只遍历 Input 实际覆盖的「物料 × 周」，未覆盖周不再按 0 参与计算，原先的 1938 / 138 都不会再出现。
+- 定时入口 `interfaces/workbuddy/periodic_run.py`：目录内确定性定位（歧义即报错）、以交付副本为 `base_path`、仅 SUCCESS/PARTIAL 覆盖 `output/交付副本/<delivery_name>`。5 个用例覆盖（`tests/test_periodic_run.py`）。
+- A1/A3 未变：源 CTB 字节不变、公式格不写；A2 的比对基线改为 `base_path`（首次运行时就是源 CTB）。
+
+## 8. 未覆盖
 
 - WorkBuddy 平台侧安装（无实机环境）
 - BAT 由真人双击的 GUI 行为（已用 `cmd /c` 等价验证）

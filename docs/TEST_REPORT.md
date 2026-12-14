@@ -1,13 +1,13 @@
 # CTB Processor — 测试报告
 
-> 一期交付。代码版本 `842cefd`（本地 Git 仓库，9 次提交）。
-> 2026-12-11 ｜ 契约版本 v1.9
+> 一期交付 + 契约 v1.10 定期更新改造。代码版本见 `git log -1`（本地仓库，已推 GitHub `Aaron-YuchengZhu/ctb`）。
+> 2026-12-14 ｜ 契约版本 v1.10
 
 ## 1. 结论
 
 | 项 | 结果 |
 |---|---|
-| 自动化测试 | **178 passed, 0 failed, 0 skipped** in 34.01s |
+| 自动化测试 | **214 passed, 0 failed, 0 skipped** in 39.06s |
 | 真实样例端到端（BAT / adapter 两条路径） | 通过 |
 | 全局安全门槛 A1–A8 | 通过（A4 按 PA 裁决限定 SUCCESS） |
 | Code Auditor 独立审计（Phase 1 / Phase 2-3） | PASS / PASS WITH WARNINGS，均无 P0、无 P1 |
@@ -31,22 +31,23 @@ set PYTHONPATH=.;C:\Users\<you>\miniconda3\Lib\site-packages;C:\...\yamlshim
 python -m pytest tests\ -q --basetemp=C:\Users\<you>\AppData\Local\Temp\ctb_bt
 ```
 
-## 3. 用例分布（178）
+## 3. 用例分布（214）
 
 | 文件 | 用例 | 覆盖 |
 |---|---|---|
-| `tests/test_parser.py` | 22 | C1：期次推导三条、表头契约、标签列动态推导（24/29）、字符串 `"0"` 拒绝、SP 缓存值、外部引用 sheet 拒绝、结构守卫、全公式物料不回退 |
-| `tests/test_validator.py` | 20 | 结构校验、fail-fast、期次一致性、白名单前置校验 |
+| `tests/test_parser.py` | 31 | C1：期次推导三条、表头契约、标签列动态推导（24/29）、字符串 `"0"` 拒绝、SP 缓存值、外部引用 sheet 拒绝、结构守卫、全公式物料不回退、C8：锁边界 derive 等价（today 前移 218→203）与 `lock_mode`/`writable_from` 具体值 |
+| `tests/test_validator.py` | 26 | 结构校验、fail-fast、期次一致性、白名单前置校验、锁参数静态校验（None-safe） |
+| `tests/test_algorithm.py` | 22 | C2：逐周前移、写入范围收窄（只写 Input 已覆盖周）、218 格逐格、零值三条、右边界、缺席物料整块跳过、纯函数静态检查 |
+| `tests/test_config_loader.py` | 20 | 全键加载（含 v1.10 `scope` / `delivery_*`）、缺键/类型错拒绝、lock mode 枚举、与算法层 `RollForwardRules` 逐字段相等 |
 | `tests/test_cli.py` | 18 | 五状态退出码 0/1/2/3/4、参数校验、无堆栈输出、默认路径 |
-| `tests/test_algorithm.py` | 18 | C2：逐周前移、2156 格逐格、138 条锁定冲突、零值三条、右边界、缺席物料整块跳过、纯函数静态检查 |
-| `tests/test_config_loader.py` | 16 | 全键加载、缺键/类型错拒绝、mode 硬门、与算法层 `RollForwardRules` 逐字段相等 |
+| `tests/test_processor.py` | 16 | 十步数据流、五状态、任一 SUCCESS 幂等、A4b PARTIAL 可重跑链、force、输出不可写、无堆栈报告、C8：`base_path` 作读取基线 / 缺失即 INVALID_INPUT / 幂等键不受 base 影响 / today 透传 |
+| `tests/test_workbuddy_adapter.py` | 16 | 13 返回键、五状态话术同源（`is` 断言）、不抛异常不打印、state 路径与 CLI 同一文件、v1.10 新键与参数透传 |
 | `tests/test_idempotency.py` | 15 | C5：SHA256 键、改名同键、原子写、SUCCESS 命中、retry_of、无半成品 |
-| `tests/test_workbuddy_adapter.py` | 14 | 11 返回键、五状态话术同源（`is` 断言）、不抛异常不打印、state 路径与 CLI 同一文件 |
 | `tests/test_force_rerun.py` | 12 | Q9：无 `--reason` 拒绝、`forced`/`retry_of` 记录 |
-| `tests/test_processor.py` | 11 | 十步数据流、五状态、任一 SUCCESS 幂等、A4b PARTIAL 可重跑链、force、输出不可写、无堆栈报告 |
 | `tests/test_audit.py` | 9 | C4：值与类型双比对、公式换同值字面量可检出、ArrayFormula、四文件报告 |
 | `tests/test_writer.py` | 8 | C3：白名单越界整批拒绝、公式格拒写、写后回读、src 字节不变 |
-| `tests/test_models.py` | 6 | P1-0 结构契约：字段逐字、frozen 仅 `CtbModel`、无方法 |
+| `tests/test_models.py` | 7 | P1-0 结构契约：字段逐字、frozen 仅 `CtbModel`、无方法、v1.10 新增字段默认值、`RollForwardRules` 无 `lock_mode` |
+| `tests/test_periodic_run.py` | 5 | C8：目录内 CTB/Input 确定性定位（歧义拒绝）、交付副本作基线、仅成功/部分成功覆盖交付副本 |
 | `tests/test_skeleton.py` | 5 | Phase 0：目录、精确版本、纲领文档、夹具 |
 | `tests/test_manual_entry.py` | 4 | BAT 存在性、CRLF、路径引号、退出码透传 |
 
@@ -56,12 +57,26 @@ python -m pytest tests\ -q --basetemp=C:\Users\<you>\AppData\Local\Temp\ctb_bt
 
 | 路径 | 状态 | 退出码 | 写入 | 零值跳过 | 冲突 | 未更新 |
 |---|---|---|---|---|---|---|
-| BAT 双击 | PARTIAL | 1 | 218 | 1938 | 138 | 10 |
-| adapter | PARTIAL | 1 | 218 | 1938 | 138 | 10 |
+| BAT 双击 | SUCCESS | 0 | 218 | 0 | 0 | 10 |
+| adapter | SUCCESS | 0 | 218 | 0 | 0 | 10 |
 
 - 期次自动推导为 `2026-12-07`，`period_source: derived`。
+- 上表是契约 v1.10 的数字（`scope: input_present_only` 后只写 Input 已覆盖的周，原先的 138 条锁定冲突与 1938 格零值跳过都是"未覆盖周按 0"的副作用，v1.10 不再产生）。v1.9 的旧数字见 `E2E_REPORT.md` §5。
+
+### 4.1 契约 v1.10：锁边界按当日推导（C8「时间前移」唯一真实证据）
+
+生产配置已切 `lock_rule.mode: derive_from_today`（`locked_through`/`writable_from` 均为 `null`）。同一批真实数据、同一期次 `2026-12-07`，只改注入的 `today`：
+
+| today | writable_from | 写入 | 零值跳过 | 冲突 | 未更新 |
+|---|---|---|---|---|---|
+| 2026-12-14 | 2026-12-14 | 218 | 0 | 0 | 10 |
+| 2027-01-11 | 2027-01-11 | **203** | 0 | 0 | 10 |
+| 2027-02-08 | 2027-02-08 | **175** | 0 | 0 | 10 |
+
+写入数随时间前移而下降，说明已发货周被自动划进锁定区——这正是 owner「已发货则不处理」那条硬要求在代码里的落地。`config_date_with_structural_guard` 模式下此表会是恒 218（today 被忽略），所以模式必须切。
 - 两条路径共享同一 `core/`，state 写在同一个 `runtime/state/idempotency.json`（有专门测试钉死）。
-- BAT/adapter 连跑第二次：PARTIAL 记 `retry_of` 指向上一轮；SUCCESS 场景第二次退出码 2、不产生新产物。
+- 两条路径都不传 `today`，`derive_from_today` 用运行当日（`date.today()`），所以 BAT 与定时入口天然按当天锁边界。
+- v1.10 下零冲突，状态从 v1.9 的 PARTIAL 变为 SUCCESS（退出码 1 → 0）；重跑第二次退出码 2、不产生新产物（A4）。
 
 ## 5. 全局安全门槛
 
@@ -93,7 +108,7 @@ python -m pytest tests\ -q --basetemp=C:\Users\<you>\AppData\Local\Temp\ctb_bt
 
 ## 7. 扩展性验证（ACCEPTANCE F 节）
 
-新建 `modules/_ext_probe/__init__.py`（纯 docstring 空模块）后复跑全量：`178 passed`，`git diff --stat core/` 为空（core 层零改动），验证完成后已删除该探针目录，工作区干净。
+新建 `modules/_ext_probe/__init__.py`（纯 docstring 空模块）后复跑全量：`214 passed`，`git diff --stat core/` 为空（core 层零改动），验证完成后已删除该探针目录，工作区干净。
 
 结论：新增一个业务模块骨架不需要碰 `core/`，扩展路径成立。
 

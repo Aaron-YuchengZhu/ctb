@@ -1,7 +1,7 @@
 # CTB Processor — 用户操作手册
 
 > 日常操作步骤与异常处理。安装见 `INSTALL.md`，规则原理见 `BUSINESS_RULES.md`。
-> 2026-12-11 ｜ 适用版本 v1.9
+> 2026-12-14 ｜ 适用版本 v1.10（含每周定期更新模式）
 
 ## 1. 一批要货计划的处理流程
 
@@ -98,7 +98,33 @@ python -m interfaces.cli --ctb "..." --input "..." --force-rerun --reason "供�
 
 这个状态下**什么都没有落盘**，改完重跑即可。
 
-## 6. 不要做的事
+## 6. 每周定期更新怎么做
+
+每周固定时间跑一次、只处理本周新到的一小段要货回复时，走**定期目录模式**，不用改上面的手工流程。
+
+**准备一次（管理员）**
+
+1. 在 `config/config.yaml` 里确认 `lock_rule.mode: derive_from_today`（`locked_through` / `writable_from` 写 `null`）。定期更新必须用这个模式，写死日期会在日期一过之后往已发货周写。
+2. 确认 `output.delivery_dir` / `output.delivery_name` 指向固定交付副本（默认 `output/交付副本/CTB_最新已更新.xlsx`）。
+3. 定一个只放「当期要货回复 + 当期 CTB」的目录，每周把新文件放进去。
+
+**每周怎么做**
+
+```
+1. 把本周的 CTB 母本与要货回复放进同一个目录（各一份）
+2. 运行 python interfaces/workbuddy/periodic_run.py <该目录>
+   （或在 WorkBuddy 里触发定时 Skill）
+3. 看返回的 status 与 period
+4. 取 output/交付副本/CTB_最新已更新.xlsx 交付
+```
+
+- 目录里必须**恰好一份** CTB、**恰好一份**要货回复。文件名含 `ctb` 的算 CTB，含「要货计划回复」的算 Input；`~$` 临时文件与「要货计划统计」会被忽略。找不准或找到两份，工具会直接报错，不会猜。
+- 工具会自动以上一次的交付副本为基线接着往下写（`base_path`），源 CTB 母本仍然只读。
+- 返回里 `period` 是本次实际用的期次，`period_source` 是 `derived`（推导）或 `cli`（指定）。**两者都要念出来**。
+- 状态处理同上面第 4 节；`PARTIAL` 必须翻 `conflicts.csv`，`REJECTED` 不要重复执行。
+- 交付副本只在成功/部分成功时被覆盖；失败的那一次不会污染它。
+
+## 7. 不要做的事
 
 - 不要手工编辑 `output/processed/` 里的文件，那是产物，改了就不可追溯。
 - 不要删 `runtime/state/idempotency.json`，除非确实想让所有批次都能重跑一遍。
