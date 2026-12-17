@@ -1,6 +1,6 @@
 # CTB Processor — 验收标准
 
-> 版本：v1.1（2026-12-14，CTB 定期更新 / 契约 v1.10）｜维护人：Product Architect｜执行：Code Auditor 独立验收，PD 组织
+> 版本：v1.2（2026-12-17，CTB v1.11 首周锁边界 + 首周堆叠）｜维护人：Product Architect｜执行：Code Auditor 独立验收，PD 组织
 > 规则：每条标准必须可被独立复跑验证。无证据不给 PASS。
 
 ---
@@ -54,14 +54,14 @@
 - [ ] **`derive_period()` 不写文件**：调用前后输入文件 SHA256 相同
 - [ ] `interfaces/` 下无任何期次推导代码（静态检查，只允许透传 `period`）
 
-### C2 算法（v1.6 Q3 已解，按 §1.8.2 实现）
-- [ ] **规则一 逐周前移**：`目标值 = Σ Input[m] 在 [W, W+6] 的「要货」日值`，`写入列 = W - 7 天`
-- [ ] **与真实样例逐格一致**：以 CTB 12.3 + 要货计划回复 12.7 为 fixture，可写区（> 2026-12-07）**2156 格全对，零误差**
-- [ ] **v1.10 范围收窄**：`plan_roll_forward` 只遍历 Input 中实际存在的 `(物料, 周)` 对。真实样例全量输入下写入集合与 v1.9 **逐条相同（218 条，三元组集合相等）**
-- [ ] 锁定区（<= 2026-12-07）**零写入**。**v1.10 起真实样例的 `LOCKED_WEEK_TARGET` = 0**（v1.9 的 138 条全部来自「未覆盖周按 0 ≠ 现值」，那些周现在不参与计算；G-E 口径不变：仅当 `目标值 != 现值` 才记）
+### C2 算法（v1.6 Q3 已解，v1.11 按 §1.8.2 / §1.8.6 实现）
+- [ ] **规则一 首周堆叠 + 其余周前移**：`CTB[F].Demand = CTB[F-7].Demand 现值（空=0） + Input[F] + Input[F+7]`；其余周 `目标值 = Σ Input[m] 在 [S, S+6] 的「要货」日值`（`S >= F+14`），`写入列 = S - 7 天`
+- [ ] **与真实样例逐格一致**：以 CTB 12.3 + 要货计划回复 12.7 为 fixture（period=2026-12-07），按 §1.8.6 规则全格一致，交付副本基线 **220 写入 / 26 零跳过 / 0 冲突 / 10 未更新**，源母本基线 **228 / 18 / 0 / 10**
+- [ ] **v1.10 范围收窄（沿用）**：`plan_roll_forward` 只遍历 Input 中实际存在的 `(物料, 周)` 对
+- [ ] 锁定区（v1.11 首周 F=2026-12-07 时 **< 2026-12-07**，即 <= 2026-11-30）**零写入**。**真实样例 `LOCKED_WEEK_TARGET` = 0**
 - [ ] **v1.10 冲突只在「Input 明确给出与已发货历史矛盾的值」时产生**：构造一条 Input 记录，其前移目标落在锁定区且值 ≠ 现值 → 恰好 1 条 `LOCKED_WEEK_TARGET`
 - [ ] **锁定区不变式**：锁定区所有格子在输出文件中的值，与输入文件逐格相同（独立测试，不依赖 conflicts 计数）
-- [ ] `2026-11-30` 这一周（Input 首周 12-07 前移目标）整周不写；其中值与现值不同的记 `LOCKED_WEEK_TARGET`
+- [ ] `2026-11-30` 这一周（旧前移目标、v1.11 下属于锁定区）整周不写；其现值参与首周堆叠；异常 Input 在该周产生目标值时记 `LOCKED_WEEK_TARGET`
 - [ ] **右边界**：Input 末周 2028-05-29 前移目标 2028-05-22 落在 CTB 周列范围内 → 正常写入，无 `WEEK_OUT_OF_RANGE`
 - [ ] **规则二 锁定周**：目标为锁定周 → 产生 `LOCKED_WEEK_TARGET`，该物料该周不写入
 - [ ] **规则三 缺失物料**（v1.9 强化）：Input 未覆盖的物料（实测 10 个），其所有周值在输出中与输入完全一致，且出现在 `untouched` 清单。**必须构造一个缺席物料、其可写区有非零历史值**，断言该物料整块逐格未变、不产生 `WriteOp`/`ZeroCell`/`Conflict`。只测真实样例的 10 个物料不够——它们可写区恰好全为 0，测不出"缺席即清零"这个 bug。
@@ -71,7 +71,7 @@
 - [ ] 算法确定性：同输入两次调用结果完全相同
 - [ ] `algorithm.py` 无文件 IO、无 openpyxl import（静态检查）
 - [ ] **`plan_roll_forward()` 不再抛 `NotImplementedError`**（v1.6），返回真实 `RollForwardPlan`
-- [ ] **零值跳过（v1.7，v1.10 计数更新）**：`target==0 且原值==0` 的格子不产生 `WriteOp`。真实样例全量输入下 **`zero_skipped_count == 0`**（v1.9 的 1938 全是未覆盖周的副产物）
+- [ ] **零值跳过（v1.7，v1.11 计数更新）**：`target==0 且原值==0` 的格子不产生 `WriteOp`。真实样例全量输入下交付副本 **`zero_skipped_count == 26`**、源母本 **18**
 - [ ] **反例护栏（v1.10 三条，必须各一条 fixture）**：
   1. **未覆盖周不清零**：Input 只覆盖 5 周（真实样例截断），断言其余可写周**零 `WriteOp`**（v1.9 实现会写 51 条清零，此用例必须能测出该 bug）
   2. **显式归零仍生效**：Input 某物料某周显式填 `0`、CTB 该目标格现值非 0 → **必须产生 `WriteOp` 写 0**
@@ -118,6 +118,17 @@
 - [ ] **定时入口**：`periodic_run.main` stdout **只有一行 JSON**；目录里零份/多份 CTB 或要货回复 → 退出码 3 且不落盘
 - [ ] **交付副本只升不降**：`deliver` 仅在 SUCCESS/PARTIAL 覆盖交付副本；REJECTED/INVALID_INPUT/FAILED 时交付副本**字节不变**
 - [ ] **adapter 新字段**：`base_path_used`、`writable_from` 两个键存在且与本次实际使用值一致（字段只增不减）
+
+### C9 v1.11 新规则（契约 §1.8.6）
+- [ ] **默认锁模式**：`config.yaml` 默认 `lock_rule.mode: period_first_week`，两日期为 null
+- [ ] **锁边界**：`writable_from = period`（首周 F）、`locked_through = F - 7`；注入不同 `today` 边界不变（忽略 today）
+- [ ] **配置校验**：`period_first_week` 下 `period=None` → `InvalidInputError`；`locked_through`/`writable_from` 非 null → `InvalidInputError`；结构守卫 `writable_from < structural_boundary` → `InvalidInputError`
+- [ ] **首周堆叠**：`CTB[F].Demand = CTB[F-7]现值（空=0） + Input[F] + Input[F+7]`；`Input[F]`、`Input[F+7]` 不再前移产生其他写入
+- [ ] **其余周不变**：源周 `S >= F+14` 写入 `CTB[S-7]`；`Input[F]`、`Input[F+7]` 之外、`S < F+14` 的周不产生写入
+- [ ] **锁定列不写**：`W < F` 的目标列零 `WriteOp`；异常 Input 映射到锁定周 → `LOCKED_WEEK_TARGET`
+- [ ] **只写 Demand 行**：SP/Balance 行逐格不变
+- [ ] **真实基线**：交付副本 220 / 26 / 0 / 10；源母本 228 / 18 / 0 / 10（period=2026-12-07）
+- [ ] **旧模式兼容**：`derive_from_today` 与 `config_date_with_structural_guard` 行为不变（原有测试全绿）
 
 ### C6 失败路径
 - [ ] 输出路径不可写 → `FAILED`，不产生半成品正式输出

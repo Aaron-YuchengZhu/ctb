@@ -104,7 +104,7 @@ python -m interfaces.cli --ctb "..." --input "..." --force-rerun --reason "供�
 
 **准备一次（管理员）**
 
-1. 在 `config/config.yaml` 里确认 `lock_rule.mode: derive_from_today`（`locked_through` / `writable_from` 写 `null`）。定期更新必须用这个模式，写死日期会在日期一过之后往已发货周写。
+1. 在 `config/config.yaml` 里确认 `lock_rule.mode: period_first_week`（`locked_through` / `writable_from` 写 `null`）。这是 **v1.11 默认模式**：锁边界由本期首周决定 —— `writable_from = 本期首周（period）`、`locked_through = 首周 - 7`，**忽略运行当天日期**（`today` 不移动边界）；首周之前整周锁死，首周列按 `前一周现值 + Input[首周] + Input[首周+7]` 堆叠写入。首周必须是周一（否则报 `INVALID_INPUT`）。旧的 `derive_from_today`（按当天推导边界）和 `config_date_with_structural_guard`（写死日期）仅作兼容保留；写死日期仍可能往已发货周写，不推荐。
 2. 确认 `output.delivery_dir` / `output.delivery_name` 指向固定交付副本（默认 `output/交付副本/CTB_最新已更新.xlsx`）。
 3. 定一个只放「当期要货回复 + 当期 CTB」的目录，每周把新文件放进去。
 

@@ -141,12 +141,13 @@ class DemandMarker:
 
 @dataclass(frozen=True)
 class LockBoundaryRule:
-    # mode 权威取值（v1.10 扩为两个）：
+    # mode 权威取值（v1.11 扩为三个）：
     #   "config_date_with_structural_guard"（默认，一期行为）
     #   "derive_from_today"（定期更新；日期由 parser 依 period+today 推导）
+    #   "period_first_week"（v1.11；writable_from = period，locked_through = period - 7）
     # 无默认值、无别名，由配置层显式构造并校验。
     mode: str
-    locked_through: str | None   # v1.10：config_date_* 下必填；derive_from_today 下为 None
+    locked_through: str | None   # v1.10：config_date_* 下必填；derive_from_today/period_first_week 下为 None
     writable_from: str | None    # v1.10：同上
     on_missing: str
 

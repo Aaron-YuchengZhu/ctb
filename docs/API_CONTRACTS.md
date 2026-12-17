@@ -1,7 +1,13 @@
 # CTB Processor — 接口契约
 
-> 版本：**v1.10**（2026-12-14，定期更新：写入范围限定 + 锁边界按当日推导 + 交付副本作基线）｜维护人：Product Architect｜上位：`PROJECT_CHARTER.md`、`ARCHITECTURE.md`
+> 版本：**v1.11**（2026-12-17，新表首周锁边界 `period_first_week` + 首周堆叠「前一周现值 + 首周 + 下一周」）｜维护人：Product Architect｜上位：`PROJECT_CHARTER.md`、`ARCHITECTURE.md`
 > 规则：本文件是模块间唯一契约来源。任何实现与本文件不符，以实现方为缺陷方。变更须 PA 批准并升版本。
+>
+> **v1.11 变更（owner 2026-12-17 确认）**：
+> - **§1.8.6 新增 锁模式 `period_first_week`（默认）**：`writable_from = period`（新表首周 F）、`locked_through = F - 7`；`locked_through`/`writable_from` 必须为 null，`period` 必须给出；**忽略 `today`**。首周之前整周锁死。旧模式 `derive_from_today` / `config_date_with_structural_guard` 保留。结构守卫 `writable_from >= structural_boundary` 保留。
+> - **§1.8.2 首周堆叠**：`CTB[F].Demand = CTB[F-7].Demand 现值（空=0） + Input[F] + Input[F+7]`；其余周不变：源周 `S >= F+14` 的合计写入 `CTB[S-7]`（即目标周 `W >= F+7`）。`Input[F]`、`Input[F+7]` 只进入首周公式，不再前移。只写 Demand 行。
+> - `config.yaml` 默认 `lock_rule.mode: period_first_week`；`_LOCK_MODES` 变为三个合法值。
+> - 兼容性：`plan_roll_forward` 签名不变；旧模式行为不变；`today` 参数保留（仅旧模式使用）。
 >
 > **v1.10 变更（owner 2026-12-14 裁决「先改核心，再开定时」）**：
 > - **§1.8.2 规则 3 修正（破坏性，必改）**：原「物料出现但某周无数据 → 按 0 计」改为「**Input 未给出该 (物料,周) → 该周不参与计算，不写**」。原规则在 Input 只覆盖 N 周时，会把未覆盖的可写周按 0 写入清零（实测 5 周输入 → 51 格未来周被清零，涉及 18 个周；1 周输入 → 14 个写入全是清零）。owner 定稿：「发来 5 周更新 5 周，发来 1 周更新 1 周」。
@@ -162,8 +168,8 @@ class CtbParseConfig:
     week_header_format: str             # 默认 "%Y-%m-%d"（周一日期，非 ISO 周号）
     demand_marker: DemandMarker         # 必须显式给出，无默认 None（G-A 裁决）
     lock_rule: LockBoundaryRule         # 必须显式给出（G-A 裁决）
-    period: str | None = None           # v1.10 G3：本期期次（ISO 周一），derive_from_today 必需
-                                        #   None 时 derive_from_today → InvalidInputError
+    period: str | None = None           # v1.10 G3：本期期次（ISO 周一）；derive_from_today 与
+                                        #   period_first_week（v1.11）必需，None → InvalidInputError
                                         #   有默认值，不破坏既有构造与测试（§4 兼容性）
     # 注意：不再有独立 demand_label 字段，标签值只在 DemandMarker.value 一处定义，
     # 避免两个真值来源。
@@ -189,13 +195,16 @@ class LockBoundaryRule:
     结论：业务事实（已发货到哪天）只有 owner 知道，权威值必须来自配置；
     表结构只用来在启动时兜底，防止配置把边界写得比结构证据更靠左。
     """
-    mode: str                           # "config_date_with_structural_guard"（默认，一期行为）
-                                        # | "derive_from_today"（v1.10 定期更新，见 §1.8.4）
-    locked_through: str | None          # config_date_* 下必填；derive_from_today 下必须为 None
+    mode: str                           # "config_date_with_structural_guard"（一期行为）
+                                        # | "derive_from_today"（v1.10，见 §1.8.4）
+                                        # | "period_first_week"（v1.11 默认，见 §1.8.6）
+    locked_through: str | None          # config_date_* 下必填；另两种模式必须为 None
     writable_from: str | None           # 同上
     on_missing: str                     # 默认 "reject"：配置缺失/格式错 → INVALID_INPUT
     # v1.10：mode="derive_from_today" 时两个日期由 parser 推导，
     #   writable_from = max(period + 7, today 所在周一)；locked_through = writable_from - 7
+    # v1.11：mode="period_first_week" 时 writable_from = period（首周 F），
+    #   locked_through = F - 7；忽略 today；period 缺失 → InvalidInputError
     # 启动期守卫（parser 内执行，不是配置项）：
     #   structural_boundary = max(每物料 Demand 行 first_literal)   # 实测 = 2026-12-07
     #   若 writable_from < structural_boundary → INVALID_INPUT，拒绝执行
@@ -440,6 +449,27 @@ def load_ctb(path, config: CtbParseConfig, *, today: str | None = None) -> CtbMo
 
 **为什么不做 `--base` 链式增量的完整版**：`base_path` 已经实现"以上一批输出为基线"，与完整链式增量的业务效果一致，但不需要改幂等键语义、不需要新的冲突类型。owner 要求"这版本首先是完整实现，优化留后续迭代"，因此只做这一层。
 
+### 1.8.6 锁边界按新表首周锁死 + 首周堆叠（v1.11 新增，owner 2026-12-17 确认）
+
+**裁决**：新增锁模式 `period_first_week` 并设为 `config.yaml` 默认；旧模式保留。
+
+```
+F = period（本期首周的周一日期，来自 CtbParseConfig.period）
+writable_from  = F          # 首周列可写
+locked_through = F - 7      # F-7 及更早整周锁死
+today          = 忽略       # 不再影响边界
+```
+
+- `period_first_week` 且 `config.period is None` → `InvalidInputError`（不猜期次）。
+- `period_first_week` 时 `locked_through`/`writable_from` 任一非 None → `InvalidInputError`。
+- 结构守卫保留：`writable_from < structural_boundary` → `InvalidInputError`。
+- 算法（只写 Demand 行）：
+  - 首周列：`CTB[F].Demand = CTB[F-7].Demand 现值（单元格空=0） + ΣInput[F]「要货」 + ΣInput[F+7]「要货」`。
+  - 其余周：源周 `S >= F + 14` 的 Input 合计写入 `CTB[S - 7]`（目标周 `W >= F + 7`），与 v1.10 前移规则一致；`Input[F]`、`Input[F+7]` 只进入首周公式。
+  - 非 Input 覆盖的物料整块跳过；零值跳过、显式归零、scope=input_present_only 规则沿用。
+  - 目标列 < F 的异常 Input 记 `LOCKED_WEEK_TARGET`，不写。
+  - 真实样例基线（period=2026-12-07）：交付副本 220 写入 / 26 零跳过 / 0 冲突 / 10 未更新；源母本 228 / 18 / 0 / 10。
+
 ### 1.8.1 PD 缺口裁决（v1.4）
 
 **G-A（`load_ctb` 缺锁定规则入参）→ 采纳方案①：`CtbParseConfig` 内嵌 `demand_marker` 与 `lock_rule`。**
@@ -607,7 +637,7 @@ def run(
 
 - 唯一对外入口。CLI 与 adapter 都只调它，**都原样透传 `period`（可能是 `None`），不做任何推导**。
 - **`base_path`（v1.10，§1.8.5）**：`None` → 读 `ctb_path`；否则读 `base_path` 作为 CTB 基线。**写产物永远是新的 `output/` 文件**，不改基线。幂等键与 A1 审计仍针对 `ctb_path`（源母本）；A2/A3 审计比对 `base_path` 与实际产物。`base_path` 不存在时 → `InvalidInputError`（退出码 3），**不静默回退**（静默回退会掩盖"交付副本被误删"，导致累积丢失）。
-- **`today`（v1.10，§1.8.4）**：仅 `lock_rule.mode == "derive_from_today"` 时使用；`None` → `date.today()`。测试必须显式注入以获得确定性。
+- **`today`（v1.10，§1.8.4）**：仅 `lock_rule.mode == "derive_from_today"` 时使用；`None` → `date.today()`。`mode == "period_first_week"`（v1.11，§1.8.6）下忽略 `today`。测试必须显式注入以获得确定性。
 - 内部按 `ARCHITECTURE.md` §3 的 10 步执行。
 - `force_rerun=True` 时 `force_reason` 必填，否则抛 `ValueError`。
 
@@ -726,11 +756,13 @@ excel:
     value: "Demand"
     group_size: 3             # Demand/SP/Balance
   lock_rule:                  # → core.models.LockBoundaryRule（v1.10 增 derive_from_today）
-    mode: config_date_with_structural_guard   # 默认；定期更新改 derive_from_today（见 §1.8.4）
-    locked_through: "2026-12-07"   # 含：此日及更早的周列一律不写（已发货）
-    writable_from: "2026-12-14"    # 此日及更晚的周列可写；必须 > locked_through
-    # mode: derive_from_today 时上面两键必须为 null，由 parser 按当日推导：
+    mode: period_first_week        # v1.11 默认；实现见 §1.8.6
+    locked_through: null           # period_first_week / derive_from_today 下必须为 null
+    writable_from: null            # period_first_week：writable_from = period，locked_through = period - 7，忽略 today
+    # mode: derive_from_today（v1.10，见 §1.8.4）时上面两键同样必须为 null：
     #   writable_from = max(period + 7, today 所在周一)；locked_through = writable_from - 7
+    # mode: config_date_with_structural_guard（一期）时两键为写死日期，例：
+    #   locked_through: "2026-12-07"; writable_from: "2026-12-14"
     on_missing: reject        # 缺失/非法 → INVALID_INPUT，绝不"没配就当全可写"
 
 period:
@@ -809,6 +841,9 @@ logging:
 - [ ] **v1.10 锁边界**：`mode=derive_from_today` 时 `writable_from=max(period+7, today周一)`，`today` 可注入；period=2026-12-07/today=2026-12-14 推出 2026-12-14（与旧配置等价）；today=2027-01-11 时写入从 218 降到 203
 - [ ] **v1.10 交付副本**：`base_path` 缺失 → `INVALID_INPUT`（不静默回退）；幂等键仍用 `ctb_path` 的 SHA256；A1 断言源母本字节不变、A2/A3 比对 `base_path` 与产物
 - [ ] **v1.10 定时入口**：`periodic_run.main` 只输出一行 JSON；目录零份/多份 → 退出码 3；`deliver` 只在 SUCCESS/PARTIAL 时覆盖交付副本
-- [ ] `config.yaml` 中 `lock_rule.mode` 不在枚举内时启动显式报错（v1.10 两个合法值）
+- [ ] `config.yaml` 中 `lock_rule.mode` 不在枚举内时启动显式报错（v1.11 三个合法值：`config_date_with_structural_guard` / `derive_from_today` / `period_first_week`）
+- [ ] **v1.11 默认锁模式**：`config.yaml` 默认 `mode: period_first_week`；`writable_from = period`、`locked_through = period - 7`，忽略 `today`；`period=None` 或两日期非 null → `InvalidInputError`；结构守卫保留
+- [ ] **v1.11 首周堆叠**：`CTB[F].Demand = CTB[F-7]现值（空=0）+ Input[F] + Input[F+7]`；源周 `S >= F+14` 仍写入 `S-7`；仅写 Demand 行；目标列 < F 记 `LOCKED_WEEK_TARGET` 不写
+- [ ] **v1.11 真实基线**（period=2026-12-07）：交付副本 220 写入 / 26 零跳过 / 0 冲突 / 10 未更新；源母本 228 / 18 / 0 / 10
 - [ ] **G2**：`RollForwardRules` **没有** `lock_mode` 字段；`RunReport.lock_mode` 的值来自 `LockBoundaryRule.mode`，全仓只有一处判定 mode 的代码
 - [ ] **G3**：`load_ctb` 仍可两参调用；`period` 来自 `CtbParseConfig.period`；`today` 是 keyword-only；`derive_from_today` + `period=None` → `InvalidInputError`

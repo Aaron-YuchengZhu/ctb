@@ -197,6 +197,25 @@ def _lock_dates(config: CtbParseConfig, *, today: str | None = None) -> tuple[da
         writable_from = max(period_floor, _monday(today_date))
         return writable_from - timedelta(days=7), writable_from
 
+    if rule.mode == "period_first_week":
+        # v1.11: the first week of the new period (period itself) is writable,
+        # everything before it is locked. today is ignored (period must come from CLI/manifest).
+        if config.period is None:
+            raise InvalidInputError("period_first_week requires config.period (no guessing)")
+        if rule.locked_through is not None or rule.writable_from is not None:
+            raise InvalidInputError(
+                "period_first_week requires locked_through/writable_from to be None"
+            )
+        try:
+            first_week = date.fromisoformat(config.period)
+        except (TypeError, ValueError) as exc:
+            raise InvalidInputError(f"invalid period: {exc}") from exc
+        if first_week.weekday() != 0:
+            raise InvalidInputError(
+                f"period_first_week requires period to be a Monday, got {config.period!r}"
+            )
+        return first_week - timedelta(days=7), first_week
+
     raise InvalidInputError(f"unsupported lock mode: {rule.mode!r}")
 
 

@@ -11,10 +11,11 @@ excel:
     value: "Demand"
     group_size: 3
   lock_rule:
-    # v1.10 定期更新：锁边界按当期运行日推导（契约 §1.8.4），不再写死日期。
-    #   writable_from = max(period + 7, today 所在周一)；locked_through = writable_from - 7
+    # v1.11：锁边界按新表首周固定，不看 today。
+    #   writable_from = period（首周）；locked_through = period - 7（首周之前整周锁死）
+    # 旧模式仍可选：derive_from_today（v1.10：max(period+7, today 周一)）；
     # 若改回固定日期：mode 写 config_date_with_structural_guard，并填下面两个日期。
-    mode: derive_from_today
+    mode: period_first_week
     locked_through: null
     writable_from: null
     on_missing: reject

@@ -357,17 +357,17 @@ def test_base_path_missing_is_invalid_input(tmp_path):
 
 
 def test_period_and_today_flow_to_report(tmp_path):
-    # 生产配置为 derive_from_today（v1.10）：锁边界由 period + today 推导。
+    # v1.11 生产配置为 period_first_week：首周 = period 可写，之前整周锁死，today 不参与。
     rep = _run(tmp_path, today="2026-12-14")
-    assert rep.writable_from == "2026-12-14"
-    assert rep.lock_mode == "derive_from_today"
+    assert rep.writable_from == "2026-12-07"
+    assert rep.lock_mode == "period_first_week"
     # base_path=None means "read the source CTB" — must be None, not "".
     assert rep.base_path_used is None
 
-    # 时间前移：today 往后推，writable_from 随之前移（C8）。
+    # v1.11：today 往后推不改变锁边界（只按新表首周）。
     other = _run(tmp_path / "other", today="2027-01-11")
-    assert other.writable_from == "2027-01-11"
-    assert other.lock_mode == "derive_from_today"
+    assert other.writable_from == "2026-12-07"
+    assert other.lock_mode == "period_first_week"
 
 
 def test_idempotency_key_uses_ctb_path_not_base(tmp_path):

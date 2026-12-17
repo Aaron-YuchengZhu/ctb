@@ -38,7 +38,7 @@ class InvalidInputError(CTBError):
     """Configuration/input rejected at startup -> INVALID_INPUT."""
 
 
-_LOCK_MODES = ("config_date_with_structural_guard", "derive_from_today")
+_LOCK_MODES = ("config_date_with_structural_guard", "derive_from_today", "period_first_week")
 _SCOPES = ("input_present_only", "all_ctb_weeks")
 
 

@@ -1,6 +1,6 @@
 # CTB Processor — 技术架构
 
-> 版本：v1.0｜维护人：Product Architect｜上位：`PROJECT_CHARTER.md`、`DEVELOPMENT_CONSTRAINTS.md`
+> 版本：v1.11（锁边界模式 `period_first_week`）｜维护人：Product Architect｜上位：`PROJECT_CHARTER.md`、`DEVELOPMENT_CONSTRAINTS.md`
 
 ---
 
@@ -50,7 +50,7 @@
 > **v1.3 修订（真实样例逆向，见 `SAMPLE_ANALYSIS.md`）；v1.6 修正第 3 条**：`ctb_parser.py` 的三条定位规则已用生产样例验证：
 > 1. **周列表头**：CTB 第 2 行是表头（第 1 行全空）。首周列是字面量 `datetime`（周一），其后每列是 `=前一列+7` 公式。**不是 `YYYY-Www` 字符串**；解析须兼容两种形态，用 `data_only=True` 的缓存值读日期。
 > 2. **Demand 行**：标签列 = `第一个周日期列 - 1`（CTB 9.x 是 24 列，11.2/12.3 是 29 列，**必须动态推导，禁止硬编码**），取值为 `"Demand"`；物料唯一键 = E 列 `GTK P/N`；每物料连续 3 行 `Demand/SP/Balance`。
-> 3. **锁定边界（v1.6 修正）**：边界**以配置日期为权威**（`locked_through` / `writable_from`），表结构只做启动期守卫。原 v1.3 的"第一个非公式非空周列即边界"**不能按物料各算**：实测 30 个物料 `first_literal = 2026-12-07`，但 8 个定型 `N` 的物料是 `2026-10-12`，按各自边界会把这些已发货的周判为可写。守卫规则：`structural_boundary = max(各物料 first_literal)`（实测 `2026-12-07`），若 `writable_from < structural_boundary` → `INVALID_INPUT` 拒绝执行；若更晚则允许（保守，少写不覆盖）。
+> 3. **锁定边界（v1.6 修正；v1.11 默认模式更新）**：边界**以 `lock_rule.mode` 为唯一真值**，`config_date_with_structural_guard` 用配置日期（`locked_through` / `writable_from`），**v1.11 默认 `period_first_week` 由 `period` 推导** —— `writable_from = period`（首周 F）、`locked_through = F - 7`，忽略 `today`，且 F 必须是周一（否则 `INVALID_INPUT`）；`derive_from_today` 仍按 `max(period+7, today 所在周一)` 兼容保留。表结构只做启动期守卫。原 v1.3 的"第一个非公式非空周列即边界"**不能按物料各算**：实测 30 个物料 `first_literal = 2026-12-07`，但 8 个定型 `N` 的物料是 `2026-10-12`，按各自边界会把这些已发货的周判为可写。守卫规则：`structural_boundary = max(各物料 first_literal)`（实测 `2026-12-07`），若 `writable_from < structural_boundary` → `INVALID_INPUT` 拒绝执行；若更晚则允许（保守，少写不覆盖）。
 > 4. **判断公式必须 `data_only=False`**：`data_only=True` 返回的是公式缓存值，看起来像字面量，会得出"可写区无公式"的错误结论。见 `SAMPLE_ANALYSIS.md §3` 踩坑记录。
 >
 > `ctb_parser.py` 必须**同时**返回 `week_columns`、`material_blocks`、每块的 `first_literal` 以及校验后的 `writable_from`；`ctb_validator.py` 据此校验，`algorithm.py` 据此判冲突。三者不得各自重新推导一遍。
@@ -93,7 +93,9 @@
 0. processor: period 为空 → core.ctb_parser.derive_period() 推导；非空 → 仍推导一次做一致性比对
    └─ 不一致 → InvalidInputError，exit 3，零落盘（v1.5 G-C）
 0b. processor(v1.10): base_path 非空 → 读 base_path 作 CTB 基线（定时模式=上一批交付副本）；
-    lock_rule.mode=derive_from_today → writable_from = max(period+7, today 所在周一)
+    lock_rule.mode=period_first_week（v1.11 默认）→ writable_from = period（首周 F）、
+      locked_through = F - 7（含 F 的周可写，之前整周锁死；忽略 today）；
+    兼容模式 derive_from_today → writable_from = max(period+7, today 所在周一)
 1. idempotency: 计算 SHA256(input), SHA256(ctb), 组合期次 → 查 state
    （v1.10：SHA256 始终取 ctb_path 源母本，不取 base_path —— 否则每周键都变，A4 保护失效）
    ├─ 命中成功 → 拒绝，打印原输出路径，exit 2
@@ -180,7 +182,7 @@ Phase 1 用 JSON 足够；若单文件超过 1 万条运行记录，再迁 SQLit
 |---|---|---|
 | 入口 | `interfaces.cli` / `run_ctb.bat` / Skill | `interfaces.workbuddy.periodic_run` |
 | CTB 基线 | 源母本 | `output/交付副本/CTB_最新已更新.xlsx`（不存在则源母本） |
-| 可写起点 | config 固定日期 | `max(period+7, 今天所在周一)` 动态推导 |
+| 可写起点 | config 固定日期 | v1.11 默认 `period_first_week`：`period`（首周 F，锁定到 F-7，忽略 today）；兼容 `derive_from_today`：`max(period+7, 今天所在周一)` |
 | 写入范围 | 全 CTB 周（v1.9） | 仅 Input 实际给出的 `(物料,周)` 对 |
 | 交付 | 产物落在 `output/processed/` | 同左，另复制一份到交付副本供下周作基线 |
 | 调度 | 人工 | Windows 任务计划程序（推荐）或 WorkBuddy 定时 |

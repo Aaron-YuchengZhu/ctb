@@ -1,16 +1,20 @@
-"""P1-5: pure roll-forward planner (contract v1.10 §1.8.2 / §2.3).
+"""P1-5: pure roll-forward planner (contract v1.11 §1.8.2 / §1.8.6 / §2.3).
 
 Pure function: no file IO, no openpyxl, no env, no network; deterministic.
 
-Semantics (§1.8.2): each CTB target week T is fed by the Input week T+7
-("backward" shift: this week's demand is written to the previous week's
-column). By default (``rules.scope == "input_present_only"``) only (material,
-week) pairs actually present in Input are visited — absence means "no data",
-never "zero"; unmentioned weeks are not written. The legacy
+Semantics (§1.8.2 / §1.8.6): in ``period_first_week`` lock mode the first week
+F (= ``ctb.writable_from``) is a stacking column:
+``CTB[F].Demand = CTB[F-7].Demand 现值（空=0） + Input[F] + Input[F+7]``;
+every source week S >= F+14 still shifts back one week (written to S-7).
+All legacy modes keep the plain one-week-back rule: each CTB target week T is
+fed by the Input week T+7. By default (``rules.scope == "input_present_only"``)
+only (material, week) pairs actually present in Input are visited — absence
+means "no data", never "zero"; unmentioned weeks are not written. The legacy
 ``scope == "all_ctb_weeks"`` walks every CTB week and treats uncovered weeks
-as 0 (configurable, off by default). Lock state is carried by
-``WeekColumn.is_locked`` (parser derives it from config ``writable_from``),
-so this module needs no config.
+as 0 (configurable, off by default; rejected with ValueError under
+``period_first_week``). Lock state is carried by
+``WeekColumn.is_locked`` (parser derives it from config / period), so this
+module needs no config.
 """
 from __future__ import annotations
 
@@ -102,10 +106,36 @@ def plan_roll_forward(
             )
         )
 
+    first_week = ctb.writable_from if ctb.lock_mode == "period_first_week" else None
+    if first_week is not None and rules.scope == "all_ctb_weeks":
+        raise ValueError(
+            "period_first_week does not support scope='all_ctb_weeks' "
+            "(only input_present_only is valid)"
+        )
+
     # Target weeks outside the CTB header range -> WEEK_OUT_OF_RANGE (never written).
     for key in sorted(week_sum):
         mid, source_week = key
         if mid not in ctb_materials:
+            continue
+        if first_week is not None:
+            # v1.11: only S >= F+14 targets a shifted week; S in {F, F+7} feed
+            # the first-week stack, S < F are abnormal (locked targets).
+            if source_week >= _week_plus(14, first_week):
+                target_key = _week_plus(-_SHIFT_DAYS, source_week)
+                if target_key not in week_by_key:
+                    conflicts.append(
+                        Conflict(
+                            material_id=mid,
+                            kind="WEEK_OUT_OF_RANGE",
+                            week_key=target_key,
+                            detail=(
+                                f"Input 周 {source_week} 前移目标 {target_key} "
+                                "超出 CTB 周列范围，未写入"
+                            ),
+                            source_row=source_row[key],
+                        )
+                    )
             continue
         target_key = _week_plus(-_SHIFT_DAYS, source_week)
         if target_key not in week_by_key:
@@ -138,7 +168,35 @@ def plan_roll_forward(
             )
             continue
         try:
-            if rules.scope == "all_ctb_weeks":
+            if first_week is not None:
+                # v1.11: first week F = Prev + I(F) + I(F+7); other Input
+                # weeks S >= F+14 shift to S-7; S < F still hits the lock check.
+                cells = []
+                weeks_sum = dict(by_material.get(mid, []))
+                if first_week in week_by_key:
+                    prev = block.week_values.get(_week_plus(-_SHIFT_DAYS, first_week), 0.0)
+                    stack_value = (
+                        prev
+                        + weeks_sum.get(first_week, 0.0)
+                        + weeks_sum.get(_week_plus(_SHIFT_DAYS, first_week), 0.0)
+                    )
+                    cells.append((first_week, first_week, stack_value))
+                else:
+                    conflicts.append(
+                        Conflict(
+                            material_id=mid,
+                            kind="WEEK_OUT_OF_RANGE",
+                            week_key=first_week,
+                            detail=f"首周 {first_week} 不在 CTB 周列范围，未写入",
+                            source_row=None,
+                        )
+                    )
+                for src, val in sorted(weeks_sum.items()):
+                    if src >= _week_plus(14, first_week) or src < first_week:
+                        t_key = _week_plus(-_SHIFT_DAYS, src)
+                        if t_key in week_by_key or t_key < first_week:
+                            cells.append((t_key, src, val))
+            elif rules.scope == "all_ctb_weeks":
                 # v1.9 legacy: every CTB week, uncovered source weeks are 0.
                 cells = [
                     (t.week_key, _week_plus(_SHIFT_DAYS, t.week_key),
@@ -155,6 +213,28 @@ def plan_roll_forward(
                 ]
 
             for t_key, source_week, target_value in cells:
+                if first_week is not None and t_key < first_week:
+                    # v1.11: anything before the first week is locked; abnormal
+                    # input (S < F) that would change it conflicts, same as old modes.
+                    current_value = block.week_values.get(t_key, 0.0)
+                    if target_value != current_value:
+                        conflicts.append(
+                            Conflict(
+                                material_id=mid,
+                                kind="LOCKED_WEEK_TARGET",
+                                week_key=t_key,
+                                detail=(
+                                    f"目标周 {t_key} 属于锁定周（早于首周），"
+                                    f"目标值 {target_value:g} 与现值 {current_value:g} 不同，已阻止写入"
+                                ),
+                                source_row=source_row.get((mid, source_week)),
+                            )
+                        )
+                    continue
+                if t_key not in week_by_key:
+                    # v1.11: out-of-range targets are already reported by the
+                    # pre-scan loop (S >= F+14); never index week_by_key.
+                    continue
                 target = week_by_key[t_key]
                 current_value = block.week_values.get(t_key, 0.0)
 

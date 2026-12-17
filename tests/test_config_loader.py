@@ -39,7 +39,7 @@ def test_all_contract_keys_and_values(raw):
         "label_col_offset": -1, "value": "Demand", "group_size": 3,
     }
     assert e["lock_rule"] == {
-        "mode": "derive_from_today",
+        "mode": "period_first_week",
         "locked_through": None,
         "writable_from": None,
         "on_missing": "reject",
@@ -92,7 +92,7 @@ def test_bundle_objects_are_frozen_dataclasses(bundle):
         assert any(type(obj) is cls for cls in classes), (key, type(obj))
         assert dataclasses.is_dataclass(obj)
         assert type(obj).__dataclass_params__.frozen is True
-    assert bundle["ctb"].lock_rule.mode == "derive_from_today"
+    assert bundle["ctb"].lock_rule.mode == "period_first_week"
     assert bundle["input"].take_types == frozenset({"要货"})
     assert bundle["roll_forward"].allow_zero_write is False
 
@@ -171,6 +171,22 @@ def test_derive_mode_config_accepted(tmp_path, raw):
     assert bundle["ctb"].lock_rule.writable_from is None
 
 
+def test_period_first_week_mode_config_accepted(tmp_path, raw):
+    """v1.11: period_first_week is a legal enum; its lock dates must be null."""
+    raw["excel"]["lock_rule"] = {
+        "mode": "period_first_week",
+        "locked_through": None,
+        "writable_from": None,
+        "on_missing": "reject",
+    }
+    p = tmp_path / "config.yaml"
+    p.write_text(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    bundle = load_config(p)
+    assert bundle["ctb"].lock_rule.mode == "period_first_week"
+    assert bundle["ctb"].lock_rule.locked_through is None
+    assert bundle["ctb"].lock_rule.writable_from is None
+
+
 @pytest.mark.parametrize("mode", ["config_date", "anything_else", ""])
 def test_bad_mode_rejected_at_startup(tmp_path, raw, mode):
     """Only the two enum values are legal; aliases/empty are startup errors."""
@@ -179,4 +195,3 @@ def test_bad_mode_rejected_at_startup(tmp_path, raw, mode):
     p.write_text(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False), encoding="utf-8")
     with pytest.raises(InvalidInputError, match="mode"):
         load_config(p)
-

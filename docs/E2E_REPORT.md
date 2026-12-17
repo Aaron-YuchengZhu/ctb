@@ -1,6 +1,6 @@
 # P4-1 真实样例端到端验收报告
 
-日期：2026-12-11　HEAD：`9482571`（契约 v1.9）　执行：Project Dispatcher
+日期：2026-12-11（首版，契约 v1.9）；2026-12-17 追加 §9（契约 v1.11 当前默认复验）　执行：Project Dispatcher
 
 本文件随仓库版本化（原 `output/p4-1-e2e-report.md` 已被 `.gitignore` 排除，不可作交付证据）。
 
@@ -22,7 +22,7 @@
 - 期次：`2026-12-07`，来源 `derived`（period 留空推导）
 - 状态：`PARTIAL`（存在冲突），退出码 **1**
 - 产出：`output/processed/CTB_2026-12-07_<run_id>.xlsx` + `output/reports/<run_id>/` 四文件
-- 统计（契约 v1.9 口径）：写入 **218** 格、零值跳过 **1938**、冲突 **138**、未更新物料 **10**
+- 统计（历史：契约 v1.9 口径）：写入 **218** 格、零值跳过 **1938**、冲突 **138**、未更新物料 **10**
 
 ## 3. adapter 路径（WorkBuddy Skill 所调函数）
 
@@ -75,7 +75,7 @@
 
 F 盘上 pytest 默认临时目录会撞名（`could not create numbered dir with prefix ... after 20 tries`），必须用固定 `--basetemp`。详见 `docs/INSTALL.md` §6。
 
-## 7. 契约 v1.10 定期更新模式复验（HEAD 本轮）
+## 7. 契约 v1.10 定期更新模式复验（历史记录，v1.10 口径）
 
 锁边界切 `derive_from_today` 后，同一批真实数据（CTB 12.3 + 要货计划回复 12.7，期次 2026-12-07）注入不同 today：
 
@@ -85,12 +85,12 @@ F 盘上 pytest 默认临时目录会撞名（`could not create numbered dir wit
 | 2027-01-11 | 2027-01-11 | 203 | 0 | 0 | 10 |
 | 2027-02-08 | 2027-02-08 | 175 | 0 | 0 | 10 |
 
-- 写入数随时间前移而下降，证明已发货周被自动划入锁定区。`config_date_with_structural_guard` 下这张表会恒为 218，所以生产 `config/config.yaml` 已切 `derive_from_today`。
+- 写入数随时间前移而下降，证明已发货周被自动划入锁定区。`config_date_with_structural_guard` 下这张表会恒为 218，所以 v1.10 当时生产 `config/config.yaml` 已切 `derive_from_today`（**v1.11 起默认改为 `period_first_week`，忽略 today，当前结果见 §9**）。
 - 零值跳过与冲突均为 0，是 `scope: input_present_only` 的结果：只遍历 Input 实际覆盖的「物料 × 周」，未覆盖周不再按 0 参与计算，原先的 1938 / 138 都不会再出现。
 - 定时入口 `interfaces/workbuddy/periodic_run.py`：目录内确定性定位（歧义即报错）、以交付副本为 `base_path`、仅 SUCCESS/PARTIAL 覆盖 `output/交付副本/<delivery_name>`。5 个用例覆盖（`tests/test_periodic_run.py`）。
 - A1/A3 未变：源 CTB 字节不变、公式格不写；A2 的比对基线改为 `base_path`（首次运行时就是源 CTB）。
 
-### 7.1 窄输入复验（owner 规则：发来几周只更新几周）
+### 7.1 窄输入复验（历史：v1.10 口径；owner 规则：发来几周只更新几周）
 
 同一份真实要货计划，按「只保留前 N 个周列」裁剪成窄输入（N=3/5/10），走 `processor.run` 端到端：
 
@@ -109,3 +109,18 @@ F 盘上 pytest 默认临时目录会撞名（`could not create numbered dir wit
 - WorkBuddy 平台侧安装（无实机环境）
 - BAT 由真人双击的 GUI 行为（已用 `cmd /c` 等价验证）
 - 真机 PyYAML（本机用 ruamel shim 代替）
+
+## 9. 契约 v1.11 复验（2026-12-17，当前默认）
+
+`config/config.yaml` 默认锁模式已切为 `lock_rule.mode: period_first_week`（`locked_through` / `writable_from` 写 `null`）：`writable_from = period`（首周 F）、`locked_through = F - 7`，`today` 不移动边界；首周列按 `Prev + I(F) + I(F+7)` 堆叠，源周 `S >= F + 14` 仍前移到 `S - 7`，只写 Demand 行。上一节 §7 / §7.1 是 v1.10 `derive_from_today` 的历史口径记录，仅作兼容模式参考。
+
+同一批真实数据（期次 2026-12-07，F=2026-12-07、锁定至 2026-11-30，注入不同 `today` 不影响结果）：
+
+| 基线 | 写入 | 零值跳过 | 冲突 | 未更新 |
+|---|---|---|---|---|
+| 交付副本（本周定时基线） | 220 | 26 | 0 | 10 |
+| 源母本（全量基线） | 228 | 18 | 0 | 10 |
+
+- 首周列（F=2026-12-07）按「前一周现值 + 首周 + 下一周」堆叠写入：交付副本基线中 `303030700112` 写入 400.0、`303030700115` 写入 300.0；源母本基线首周 10 格写入（`303030700112` 437.0、`303030700115` 350.0）。
+- 首周之前的周（≤ 2026-11-30）全部锁死，无任何写入；仅 Demand 行被写，SP / Balance 行未动。
+- 自动化测试：`pytest tests -q` → **232 passed, 0 failed**（其中 `tests/test_v1_11_rules.py` 16 条覆盖首周堆叠、锁死列不写、后续周前移、pre-first 越界 / 缺列、非周一 period、`all_ctb_weeks` 拒绝等）。
