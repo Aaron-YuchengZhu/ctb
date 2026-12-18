@@ -71,6 +71,7 @@ def plan_roll_forward(
     input_materials = {r.material_id for r in records}
     ctb_materials = set(ctb.materials)
     week_by_key = {w.week_key: w for w in ctb.weeks}
+    ordered_weeks = sorted(ctb.weeks, key=lambda w: w.week_key)
     # v1.10 perf: group Input weeks by material once instead of re-scanning the
     # whole week_sum for every material (PA review note).
     by_material: dict[str, list[tuple[str, float]]] = {}
@@ -119,23 +120,30 @@ def plan_roll_forward(
         if mid not in ctb_materials:
             continue
         if first_week is not None:
-            # v1.11: only S >= F+14 targets a shifted week; S in {F, F+7} feed
-            # the first-week stack, S < F are abnormal (locked targets).
-            if source_week >= _week_plus(14, first_week):
-                target_key = _week_plus(-_SHIFT_DAYS, source_week)
-                if target_key not in week_by_key:
-                    conflicts.append(
-                        Conflict(
-                            material_id=mid,
-                            kind="WEEK_OUT_OF_RANGE",
-                            week_key=target_key,
-                            detail=(
-                                f"Input 周 {source_week} 前移目标 {target_key} "
-                                "超出 CTB 周列范围，未写入"
-                            ),
-                            source_row=source_row[key],
-                        )
+            # v1.12: 期次之前（锁定）的 Input 周按规则不写入。
+            if source_week < first_week:
+                conflicts.append(
+                    Conflict(
+                        material_id=mid,
+                        kind="LOCKED_WEEK_TARGET",
+                        week_key=source_week,
+                        detail=(
+                            f"Input 周 {source_week} 早于首周 {first_week}，"
+                            "锁定周不写入"
+                        ),
+                        source_row=source_row[key],
                     )
+                )
+            elif source_week not in week_by_key:
+                conflicts.append(
+                    Conflict(
+                        material_id=mid,
+                        kind="WEEK_OUT_OF_RANGE",
+                        week_key=source_week,
+                        detail=f"Input 周 {source_week} 超出 CTB 周列范围，未写入",
+                        source_row=source_row[key],
+                    )
+                )
             continue
         target_key = _week_plus(-_SHIFT_DAYS, source_week)
         if target_key not in week_by_key:
@@ -169,19 +177,10 @@ def plan_roll_forward(
             continue
         try:
             if first_week is not None:
-                # v1.11: first week F = Prev + I(F) + I(F+7); other Input
-                # weeks S >= F+14 shift to S-7; S < F still hits the lock check.
-                cells = []
-                weeks_sum = dict(by_material.get(mid, []))
-                if first_week in week_by_key:
-                    prev = block.week_values.get(_week_plus(-_SHIFT_DAYS, first_week), 0.0)
-                    stack_value = (
-                        prev
-                        + weeks_sum.get(first_week, 0.0)
-                        + weeks_sum.get(_week_plus(_SHIFT_DAYS, first_week), 0.0)
-                    )
-                    cells.append((first_week, first_week, stack_value))
-                else:
+                # v1.12: 替换 + 前滚。
+                #   C'[X] = Input[X] (X >= F，无输入=0)；C'[X] = CTB[X] (X < F，锁定不动)
+                #   new[Y] = C'[Y+7] (Y >= F)，首周 F 再加一份 C'[F]（已发货）
+                if first_week not in week_by_key:
                     conflicts.append(
                         Conflict(
                             material_id=mid,
@@ -191,11 +190,28 @@ def plan_roll_forward(
                             source_row=None,
                         )
                     )
-                for src, val in sorted(weeks_sum.items()):
-                    if src >= _week_plus(14, first_week) or src < first_week:
-                        t_key = _week_plus(-_SHIFT_DAYS, src)
-                        if t_key in week_by_key or t_key < first_week:
-                            cells.append((t_key, src, val))
+                in_vals = dict(by_material.get(mid, []))
+                cprime = {
+                    w.week_key: (
+                        in_vals.get(w.week_key, 0.0)
+                        if w.week_key >= first_week
+                        else block.week_values.get(w.week_key, 0.0)
+                    )
+                    for w in ordered_weeks
+                }
+                cells = []
+                for i, wk in enumerate(ordered_weeks):
+                    if wk.week_key < first_week:
+                        continue
+                    nxt = (
+                        ordered_weeks[i + 1].week_key
+                        if i + 1 < len(ordered_weeks)
+                        else None
+                    )
+                    value = cprime[nxt] if nxt is not None else 0.0
+                    if wk.week_key == first_week:
+                        value += cprime[wk.week_key]
+                    cells.append((wk.week_key, wk.week_key, value))
             elif rules.scope == "all_ctb_weeks":
                 # v1.9 legacy: every CTB week, uncovered source weeks are 0.
                 cells = [
@@ -282,6 +298,9 @@ def plan_roll_forward(
                 else:
                     # target != 0, or target == 0 but current != 0 (a clear):
                     # both must produce a WriteOp, never a skip.
+                    if first_week is not None and target_value == current_value:
+                        # v1.12: 值没变就不写，保住 Demand 行原有的公式引用。
+                        continue
                     write_ops.append(
                         WriteOp(
                             material_id=mid,

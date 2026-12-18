@@ -25,7 +25,7 @@ SPEC = {
     "CtbParseConfig": [("sheet_name", "str | None"), ("header_row", "int"), ("material_col", "int"), ("week_header_format", "str"), ("demand_marker", "DemandMarker"), ("lock_rule", "LockBoundaryRule"), ("period", "str | None")],
     "DemandMarker": [("label_col_offset", "int"), ("value", "str"), ("group_size", "int")],
     "LockBoundaryRule": [("mode", "str"), ("locked_through", "str | None"), ("writable_from", "str | None"), ("on_missing", "str")],
-    "InputParseConfig": [("sheet_name", "str | None"), ("material_col", "int"), ("type_col", "int"), ("total_col", "int"), ("day_col_start", "int"), ("day_col_end", "int"), ("day_header_format", "str"), ("take_types", "frozenset[str]"), ("period_from", "str")],
+    "InputParseConfig": [("sheet_name", "str | None"), ("material_col", "int"), ("type_col", "int"), ("total_col", "int"), ("day_col_start", "int"), ("day_col_end", "int"), ("day_header_format", "str"), ("take_types", "frozenset[str]"), ("period_from", "str"), ("person_header_keywords", "tuple[str, ...]")],
     "RollForwardRules": [("direction", "str"), ("week_start", "str"), ("boundary_overflow", "str"), ("allow_zero_write", "bool"), ("require_integer", "bool"), ("take_type", "str"), ("scope", "str")],
     "RunRecord": [("key", "str"), ("run_id", "str"), ("input_sha256", "str"), ("ctb_sha256", "str"), ("period", "str"), ("module", "str"), ("module_version", "str"), ("status", "str"), ("started_at", "str"), ("finished_at", "str"), ("output_path", "str | None"), ("report_dir", "str | None"), ("forced", "bool"), ("force_reason", "str | None"), ("retry_of", "str | None"), ("period_source", "str")],
 }
@@ -39,6 +39,7 @@ DEFAULT_FIELDS = {
     ("RunReport", "base_path_used"): None,
     ("CtbParseConfig", "period"): None,
     ("RollForwardRules", "scope"): "input_present_only",
+    ("InputParseConfig", "person_header_keywords"): ("要货人",),
 }
 
 

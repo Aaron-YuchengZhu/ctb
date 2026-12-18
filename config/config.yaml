@@ -34,6 +34,7 @@ input:
   day_header_format: "%Y-%m-%d"
   take_types: ["要货"]
   period_from: day_grid_first_col
+  person_header_keywords: ["要货人"]   # v1.12：表头含此关键字的列写了中文姓名 -> 该行也算要货（按人需求合并）
 
 roll_forward:
   direction: backward

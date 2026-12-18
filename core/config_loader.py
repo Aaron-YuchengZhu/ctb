@@ -165,6 +165,11 @@ def load_config(path: str | Path) -> dict[str, object]:
     take_types = _require(inp, "take_types", list, "input")
     if not all(isinstance(t, str) and t for t in take_types):
         raise InvalidInputError("input.take_types 必须为非空字符串列表")
+    person_keys = inp.get("person_header_keywords", ["要货人"])
+    if not isinstance(person_keys, list) or not all(
+        isinstance(t, str) and t for t in person_keys
+    ):
+        raise InvalidInputError("input.person_header_keywords 必须为非空字符串列表")
     input_config = InputParseConfig(
         sheet_name=_nullable_str(inp, "sheet_name", "input"),
         material_col=_require(inp, "material_col", int, "input"),
@@ -175,6 +180,7 @@ def load_config(path: str | Path) -> dict[str, object]:
         day_header_format=input_fmt,
         take_types=frozenset(take_types),
         period_from=_require(inp, "period_from", str, "input"),
+        person_header_keywords=tuple(person_keys),
     )
 
     roll_rules = RollForwardRules(

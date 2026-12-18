@@ -6,7 +6,7 @@
 
 读取每周 CTB（需求）表与 Input（要货计划）表，按已定稿的业务规则计算每周需求，将结果写回 CTB 的一份**新副本**。原始业务表永不改动。第一期只实现 `demand_roll_forward` 一个业务模块。
 
-契约版本：v1.11（2026-12-17，锁边界改为按新表首周锁死 `period_first_week`、首周列堆叠「前一周现值 + 首周 + 下一周」；v1.10：写入范围收窄为 Input 已覆盖的 (物料,周)、交付副本作基线；v1.9：Input 中完全缺席的物料整块跳过）。
+契约版本：v1.12（2026-12-18，首周写法改为「Input 首周 + Input 次周」替换写入、不再加前一周现值；其余周仍前移一周；写入值未变则跳过以保住 Demand 行公式；Input 行按「类型=要货」或「要货人列为中文姓名」纳入，用于按人需求合并；v1.11 锁边界按新表首周锁死 `period_first_week`；v1.10 写入范围收窄为 Input 已覆盖的 (物料,周)；v1.9 Input 中完全缺席的物料整块跳过）。
 
 ## 三条运行路径（互相独立）
 
@@ -33,7 +33,8 @@ python -m interfaces.workbuddy.periodic_run "F:\WorkSpace\XR项目部\CTB更新�
 - 目录内文件名含 `ctb` 的 xlsx 与含「要货计划回复」的 xlsx 必须**各恰好一份**，含糊即 `INVALID_INPUT`（退出码 3），不猜测、不读内容。
 - 一次只处理**这一批覆盖的周**：发来 1 周只更新 1 周，发来 10 周只更新 10 周，未给出的周一律不动（v1.10 之前会把未覆盖周当 0 清零，已修正）。
 - 锁边界按**新表首周**固定（`mode: period_first_week`）：`writable_from = period`（首周），`locked_through = period - 7`；首周之前整周锁死，**不看运行当日**（`today` 参数不再影响边界）。
-- 首周堆叠：`CTB[首周].Demand = CTB[首周 - 7].Demand 现值（空=0） + Input[首周] + Input[首周 + 7]`；其余周（源周 `S >= 首周 + 14`）仍前移到 `S - 7`。
+- 首周赋值（v1.12）：`CTB[首周].Demand = Input[首周] + Input[首周 + 7]`（不再加前一周现值），其余周（源周 `S >= 首周 + 14`）仍前移到 `S - 7`。写入前若新值等于该格现值则跳过（保住 Demand 行公式）；前一周及更早的锁定周一律不动。
+- 按人需求（v1.12）：Input 中「类型=要货」的行，加上「要货人」列（`input.person_header_keywords`，默认 `要货人`）填了中文姓名的行，一并按 `(物料,周)` 汇总。
 - 产物：本次结果写 `output/processed/`（按 run_id 留档，不删），成功或部分成功后**覆盖**固定交付副本 `output/交付副本/CTB_最新已更新.xlsx`；该副本存在时即作为下一批的读取基线（`base_path`），不存在则回退源母本。这样逐周累积到同一个 CTB，而不是每批从母本重算。
 - 幂等键仍用**源母本**的 SHA256，不因交付副本被覆盖而失效；同一批重复触发会被拒绝（退出码 2），PARTIAL/FAILED 允许重跑并记 `retry_of`。
 - 输出一行 JSON（`adapter_result` + `delivery_path`），供自动化按五状态转述；转述必须念出 `period` 与 `period_source`，PARTIAL 提示核对 `conflicts.csv`。
@@ -97,5 +98,5 @@ Python 3.11+，依赖见 `requirements.txt`（全部精确版本锁定）。安�
 **一期已交付（2026-12-11）。** Phase 0–4 全部完成：骨架、core 能力层、demand_roll_forward 模块、CLI/BAT/WorkBuddy 三条入口、双路径真实样例端到端、Code Auditor 两轮独立审计（均无 P0/P1）。
 
 - 测试：`/c/Users/Administrator/miniconda3/python.exe -m pytest tests -q -p no:cacheprovider` 全绿（含 v1.11 新规则用例）
-- 真实样例结果（v1.11，period=2026-12-07，不依赖 today）：交付副本基线 SUCCESS / 写 220 格（首周 2 格）/ 零值跳过 26 / 冲突 0 / 未更新 10；源母本基线 SUCCESS / 写 228 格（首周 10 格）/ 零值跳过 18 / 冲突 0 / 未更新 10
+- 真实样例结果（v1.12，period=2026-12-07）：当前 CTB 已符合规则，重跑写 0 格（值相等跳过）/ 零值格 1964 / 冲突 0 / 未更新 10
 - 文档：`docs/INSTALL.md`（安装运行）、`docs/USER_GUIDE.md`（操作）、`docs/BUSINESS_RULES.md`（业务规则）、`docs/TEST_REPORT.md`（测试报告）、`docs/E2E_REPORT.md`（端到端验收）

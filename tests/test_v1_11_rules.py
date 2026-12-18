@@ -164,7 +164,8 @@ def _writes(plan, mid):
     return {w.week_key: w for w in plan.write_ops if w.material_id == mid}
 
 
-def test_first_week_stacks_prev_plus_f_plus_f7_and_other_weeks_shift():
+def test_first_week_replaces_and_rolls_forward():
+    """v1.12: F = I(F) + I(F+7); later weeks take the next week's value; locked weeks never written."""
     materials = {
         "M1": {FM7: 10.0, F: 5.0, FP7: 0.0, FP14: 7.0, FP21: 0.0},
         "M2": {FM7: 99.0, F: 0.0},  # absent from Input -> untouched
@@ -178,7 +179,7 @@ def test_first_week_stacks_prev_plus_f_plus_f7_and_other_weeks_shift():
     plan = _plan(materials, records)
     w = _writes(plan, "M1")
     assert set(w) == {F, FP7, FP14}
-    assert w[F].new_value == 13.0 and w[F].old_value == 5.0  # 10 + 1 + 2
+    assert w[F].new_value == 3.0 and w[F].old_value == 5.0  # I(F) 1 + I(F+7) 2
     assert w[FP7].new_value == 3.0 and w[FP7].old_value == 0.0
     assert w[FP14].new_value == 0.0 and w[FP14].old_value == 7.0
     # locked column F-7 never written, and M2 untouched
@@ -189,11 +190,11 @@ def test_first_week_stacks_prev_plus_f_plus_f7_and_other_weeks_shift():
 
 
 def test_first_week_prev_zero_when_old_column_empty_or_missing():
-    # Prev column exists but is empty -> 0; F+7 absent -> 0.
+    """v1.12: the previous week no longer takes part; F is I(F) + I(F+7)."""
     plan = _plan({"M1": {F: 0.0}}, [_rec("M1", F, 4.0)])
     w = _writes(plan, "M1")
     assert w[F].new_value == 4.0
-    # F-7 column not in the model at all -> Prev = 0.
+    # F-7 column not in the model at all -> still the same answer.
     ctb = _model({"M1": {F: 0.0}})
     ctb.weeks = [wk for wk in ctb.weeks if wk.week_key != FM7]
     plan2 = plan_roll_forward(ctb, [_rec("M1", F, 6.0)], RULES)
@@ -206,18 +207,24 @@ def test_first_week_zero_target_zero_current_is_zero_cell():
     assert F not in _writes(plan, "M1")
 
 
-def test_first_week_only_prev_still_writes_stack():
+def test_locked_week_is_not_rewritten():
+    """v1.12: the locked week F-7 keeps its 20 forever; F only takes Input."""
     plan = _plan({"M1": {FM7: 20.0, F: 0.0}}, [_rec("M1", FP7, 0.0)])
     w = _writes(plan, "M1")
-    assert w[F].new_value == 20.0 and w[F].old_value == 0.0
+    assert FM7 not in w
+    assert F not in w  # I(F)+I(F+7)=0, current 0 -> zero cell, not a write
+    assert any(z.material == "M1" and z.week == F for z in plan.zero_cells)
 
 
-def test_first_week_prev_plus_input_overrides_nonzero_current():
-    """E13 baseline-B rule: Prev + I(F+7) wins even when CTB[F] is non-zero."""
+def test_first_week_replaces_with_input_number():
+    """v1.12: CTB[F] is replaced by I(F)+I(F+7); same value -> no write."""
     plan = _plan({"M1": {FM7: 50.0, F: 300.0}}, [_rec("M1", FP7, 300.0)])
-    w = _writes(plan, "M1")
+    assert F not in _writes(plan, "M1")
+    plan2 = _plan({"M1": {FM7: 50.0, F: 300.0}}, [_rec("M1", FP7, 320.0)])
+    w = _writes(plan2, "M1")
     assert w[F].old_value == 300.0
-    assert w[F].new_value == 350.0
+    assert w[F].new_value == 320.0
+    assert FM7 not in w
 
 
 def test_period_first_week_rejects_all_ctb_weeks_scope():
@@ -245,7 +252,7 @@ def test_shift_target_out_of_range_conflicts_without_invalid_row():
     )
     assert {c.kind for c in plan.conflicts} == {"WEEK_OUT_OF_RANGE"}
     assert [(c.material_id, c.kind, c.week_key) for c in plan.conflicts] == [
-        ("M1", "WEEK_OUT_OF_RANGE", "2027-01-04")
+        ("M1", "WEEK_OUT_OF_RANGE", "2027-01-11")
     ]
     assert _writes(plan, "M1")[FP7].new_value == 3.0
 
@@ -268,26 +275,19 @@ def test_abnormal_input_before_first_week_conflicts_not_written():
     plan = _plan({"M1": {FM7: 0.0, F: 0.0}}, [_rec("M1", FM7, 9.0)])
     assert not any(op.week_key < F for op in plan.write_ops)
     kinds = [(c.material_id, c.kind, c.week_key) for c in plan.conflicts]
-    assert ("M1", "LOCKED_WEEK_TARGET", "2026-11-23") in kinds
+    assert ("M1", "LOCKED_WEEK_TARGET", "2026-11-30") in kinds
 
 
 # ------------------------------ real fixture (v1.11 numbers) ------------------------------
 
 
-def test_fixture_v1_11_baseline_numbers():
-    """ctb_sample + input_sample, F=2026-12-07: 220 writes, 26 zero-skip, 0 conflicts."""
+def test_fixture_v1_12_baseline_numbers():
+    """v1.12 on the real fixture: already up to date -> 0 writes, 1964 zero cells, 0 conflicts."""
     cfg = _ctb_config(period=F)
     ctb = load_ctb(FIX / "ctb_sample.xlsx", cfg, today="2026-12-14")
     records = load_input(FIX / "input_sample.xlsx", _input_config())
     plan = plan_roll_forward(ctb, records, RULES)
-    assert len(plan.write_ops) == 220
-    assert len(plan.zero_cells) == 26
+    assert len(plan.write_ops) == 0
+    assert len(plan.zero_cells) == 1964
     assert plan.conflicts == ()
-    first = [w for w in plan.write_ops if w.week_key == F]
-    assert {w.material_id for w in first} == {"303030700112", "303030700115"}
-    first_new = {w.material_id: w.new_value for w in first}
-    assert first_new["303030700112"] == 400.0
-    assert first_new["303030700115"] == 300.0
-    # locked boundary 2026-11-30 is never written
-    assert not any(w.week_key < F for w in plan.write_ops)
     assert not any(z.week < F for z in plan.zero_cells)
