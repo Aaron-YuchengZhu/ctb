@@ -163,7 +163,7 @@ class InputParseConfig:
     day_header_format: str
     take_types: frozenset[str]
     period_from: str
-    # v1.12 按人需求：表头含这些关键字的那一列写了中文姓名 -> 该行也算一条要货
+    # v1.12 按人需求：表头含这些关键字的那一列有值 -> 该行也算一条要货（不看是谁）
     person_header_keywords: tuple[str, ...] = ("要货人",)
 
 

@@ -6,7 +6,7 @@
 
 读取每周 CTB（需求）表与 Input（要货计划）表，按已定稿的业务规则计算每周需求，将结果写回 CTB 的一份**新副本**。原始业务表永不改动。第一期只实现 `demand_roll_forward` 一个业务模块。
 
-契约版本：v1.12（2026-12-18，首周写法改为「Input 首周 + Input 次周」替换写入、不再加前一周现值；其余周仍前移一周；写入值未变则跳过以保住 Demand 行公式；Input 行按「类型=要货」或「要货人列为中文姓名」纳入，用于按人需求合并；v1.11 锁边界按新表首周锁死 `period_first_week`；v1.10 写入范围收窄为 Input 已覆盖的 (物料,周)；v1.9 Input 中完全缺席的物料整块跳过）。
+契约版本：v1.12（2026-12-18，首周写法改为「Input 首周 + Input 次周」替换写入、不再加前一周现值；其余周仍前移一周；写入值未变则跳过以保住 Demand 行公式；Input 行按「类型=要货」或「要货人列有值」纳入（不看要货人是谁，同一料号相加）；v1.11 锁边界按新表首周锁死 `period_first_week`；v1.10 写入范围收窄为 Input 已覆盖的 (物料,周)；v1.9 Input 中完全缺席的物料整块跳过）。
 
 ## 三条运行路径（互相独立）
 
@@ -34,7 +34,7 @@ python -m interfaces.workbuddy.periodic_run "F:\WorkSpace\XR项目部\CTB更新�
 - 一次只处理**这一批覆盖的周**：发来 1 周只更新 1 周，发来 10 周只更新 10 周，未给出的周一律不动（v1.10 之前会把未覆盖周当 0 清零，已修正）。
 - 锁边界按**新表首周**固定（`mode: period_first_week`）：`writable_from = period`（首周），`locked_through = period - 7`；首周之前整周锁死，**不看运行当日**（`today` 参数不再影响边界）。
 - 首周赋值（v1.12）：`CTB[首周].Demand = Input[首周] + Input[首周 + 7]`（不再加前一周现值），其余周（源周 `S >= 首周 + 14`）仍前移到 `S - 7`。写入前若新值等于该格现值则跳过（保住 Demand 行公式）；前一周及更早的锁定周一律不动。
-- 按人需求（v1.12）：Input 中「类型=要货」的行，加上「要货人」列（`input.person_header_keywords`，默认 `要货人`）填了中文姓名的行，一并按 `(物料,周)` 汇总。
+- 按人需求（v1.12）：Input 中「类型=要货」的行，加上「要货人」列（`input.person_header_keywords`，默认 `要货人`）有值的行也算要货，不看要货人是谁，一律按 `(物料,周)` 汇总相加。
 - 产物：本次结果写 `output/processed/`（按 run_id 留档，不删），成功或部分成功后**覆盖**固定交付副本 `output/交付副本/CTB_最新已更新.xlsx`；该副本存在时即作为下一批的读取基线（`base_path`），不存在则回退源母本。这样逐周累积到同一个 CTB，而不是每批从母本重算。
 - 幂等键仍用**源母本**的 SHA256，不因交付副本被覆盖而失效；同一批重复触发会被拒绝（退出码 2），PARTIAL/FAILED 允许重跑并记 `retry_of`。
 - 输出一行 JSON（`adapter_result` + `delivery_path`），供自动化按五状态转述；转述必须念出 `period` 与 `period_source`，PARTIAL 提示核对 `conflicts.csv`。

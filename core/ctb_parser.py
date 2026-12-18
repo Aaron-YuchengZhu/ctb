@@ -40,7 +40,6 @@ class InvalidInputError(CTBError):
 
 _EXTERNAL_REF = re.compile(r"\[\d+\]")
 _DAY_FORMULA = re.compile(r"=([A-Z]+)(\d+)\+7$")
-_CJK = re.compile(r"[\u4e00-\u9fff]")
 _DATE_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S", "%Y/%m/%d", "%Y-%m-%d")
 
 
@@ -392,8 +391,8 @@ def load_input(path: str | Path, config: InputParseConfig) -> list[InputRecord]:
         if header_row is None:
             return []
 
-        # v1.12 按人需求：表头含 person_header_keywords 的列里写了中文姓名，
-        # 该行也算一条要货（与 take_types 行合并，按 物料+周 汇总）。
+        # v1.12 按人需求：表头含 person_header_keywords 的列（如「要货人」）只要有值，
+        # 该行也算一条要货；不看要货人是谁，一律按 物料+周 汇总相加。
         person_col = None
         for row in range(1, min(ws.max_row, 10) + 1):
             for col in range(1, ws.max_column + 1):
@@ -411,7 +410,7 @@ def load_input(path: str | Path, config: InputParseConfig) -> list[InputRecord]:
             type_value = str(ws.cell(row, config.type_col).value or "").strip()
             is_take = type_value in config.take_types
             is_person = person_col is not None and bool(
-                _CJK.search(str(ws.cell(row, person_col).value or ""))
+                str(ws.cell(row, person_col).value or "").strip()
             )
             if not (is_take or is_person):
                 continue

@@ -538,9 +538,9 @@ def test_load_ctb_structural_guard_still_active(tmp_path):
         raise AssertionError("writable_from before structural_boundary must be INVALID_INPUT")
 
 
-def test_load_input_person_column_counts_as_take(tmp_path):
-    """v1.12: rows whose 要货人 column holds a Chinese name count as demand rows too."""
-    p = tmp_path / "input_person.xlsx"
+def test_load_input_person_column_counts_as_take():
+    """v1.12: any row with a 要货人 value counts as demand; person is ignored, summed by material."""
+    p = FIX / "_mini_person_input.xlsx"
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.cell(1, 1, "物料编码"); ws.cell(1, 2, "类型"); ws.cell(1, 3, "要货人")
@@ -549,6 +549,8 @@ def test_load_input_person_column_counts_as_take(tmp_path):
     ws.cell(2, 4, 10); ws.cell(2, 5, 20)
     ws.cell(3, 1, "M"); ws.cell(3, 2, "要货"); ws.cell(3, 4, 5)
     ws.cell(4, 1, "M"); ws.cell(4, 2, "回复"); ws.cell(4, 4, 7); ws.cell(4, 5, 7)
+    ws.cell(5, 1, "M"); ws.cell(5, 2, "回复"); ws.cell(5, 3, "李四")
+    ws.cell(5, 4, 1); ws.cell(5, 5, 1)
     wb.save(p)
     cfg = input_config(material_col=1, type_col=2, total_col=99,
                        day_col_start=4, day_col_end=5)
@@ -559,4 +561,4 @@ def test_load_input_person_column_counts_as_take(tmp_path):
     totals = {}
     for r in records:
         totals[(r.material_id, r.week_key)] = totals.get((r.material_id, r.week_key), 0) + r.qty
-    assert totals == {("M", "2026-12-07"): 15, ("M", "2026-12-14"): 20}
+    assert totals == {("M", "2026-12-07"): 16, ("M", "2026-12-14"): 21}
