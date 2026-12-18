@@ -127,5 +127,7 @@
 | 2026-12-11 | v1.5：G-C `processor.run(period=None)`；期次推导下沉 `core.derive_period()`；数据流加第 0 步 | PA | 待 owner |
 | 2026-12-11 | v1.6：Q3 已解（逐周前移，可写区 2156 格 100% 验证）；Q1 改配置权威 + 结构守卫；P1-5 解锁 | PA | 待 owner |
 | 2026-12-11 | v1.9：缺失物料整块跳过（charter 规则三）；区分"物料缺席"与"某周无值"；`LOCKED_WEEK_TARGET` 应为 138；A4 限定 SUCCESS、新增 A4b | PA | 待 owner |
+| 2026-12-17 | v1.11：新增锁模式 `period_first_week`（首周 F = period 起可写，F-7 及更早锁死，忽略 today）；首周列堆叠；真实基线 220/26/0/10、源母本 228/18/0/10 | PA | owner |
+| 2026-12-18 | v1.12：首周 = Input[F]+Input[F+7]（不再加前周现值）；等值不写（保公式）；要货人列有值即算要货、忽略要货人按料号相加；真实基线 0/1964/0/10 | PA | owner |
 
 > 注：`PROJECT_CHARTER.md` 为 owner 纲领原文固化，其中目录树写作 `modules/.../models.py`。**以 `ARCHITECTURE.md` v1.1 为准**（`core/models.py`），纲领正文不改。

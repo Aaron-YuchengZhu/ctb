@@ -62,7 +62,7 @@ python interfaces\workbuddy\periodic_run.py "F:\WorkSpace\XR项目部\每周输�
 3. 「起始于」填项目根目录。
 4. 勾选「不管用户是否登录都要运行」时注意：脚本不能依赖交互式 `pause`，`periodic_run.py` 本身不 pause。
 
-前提：`config/config.yaml` 的 `lock_rule.mode` 用 v1.11 默认的 `period_first_week`（`locked_through` / `writable_from` 写 `null`）：锁边界由本期首周推导，`writable_from = period`（首周 F）、`locked_through = F - 7`，**忽略运行当天日期 `today`**；首周之前整周锁死，首周列按「前一周现值 + 首周 + 下一周」堆叠。首周（`period`）必须是周一，否则报 `INVALID_INPUT`。
+前提：`config/config.yaml` 的 `lock_rule.mode` 用 v1.11 默认的 `period_first_week`（`locked_through` / `writable_from` 写 `null`）：锁边界由本期首周推导，`writable_from = period`（首周 F）、`locked_through = F - 7`，**忽略运行当天日期 `today`**；首周之前整周锁死，首周列 = `Input[首周] + Input[首周+7]` 的要货合计（v1.12：不再加前一周现值，等值不写，「要货人」列有值的行也算要货）。首周（`period`）必须是周一，否则报 `INVALID_INPUT`。
 
 两种旧模式仍可在配置里显式选择，仅作兼容：
 - `derive_from_today`：`writable_from = max(period + 7, today 所在周一)`，按运行当天推导边界，适合需要随日期前移锁边界的历史调用方式；

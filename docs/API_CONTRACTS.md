@@ -1,7 +1,14 @@
 # CTB Processor — 接口契约
 
-> 版本：**v1.11**（2026-12-17，新表首周锁边界 `period_first_week` + 首周堆叠「前一周现值 + 首周 + 下一周」）｜维护人：Product Architect｜上位：`PROJECT_CHARTER.md`、`ARCHITECTURE.md`
+> 版本：**v1.12**（2026-12-18，首周 = `Input[F] + Input[F+7]` 不再加前一周现值；等值不写；要货人行按「要货人列有值」纳入）｜维护人：Product Architect｜上位：`PROJECT_CHARTER.md`、`ARCHITECTURE.md`
 > 规则：本文件是模块间唯一契约来源。任何实现与本文件不符，以实现方为缺陷方。变更须 PA 批准并升版本。
+>
+> **v1.12 变更（owner 2026-12-18 确认）**：
+> - **§1.8.6 首周公式**：`CTB[F].Demand = ΣInput[F]「要货」 + ΣInput[F+7]「要货」`（**不再加 `CTB[F-7]` 现值**）；`S >= F+14` 仍写入 `S-7`；`writable_from = F`、`locked_through = F-7` 不变。
+> - **等值不写**：写入目标格「目标值 == 该格现值」时跳过，不产生 `WriteOp`、不记 `ZeroCell`，保留 Demand 行原有公式；其余写入/零值/冲突规则不变。
+> - **Input 新增可选键 `input.person_header_keywords`**（默认 `["要货人"]`；`InputParseConfig.person_header_keywords` 默认 `("要货人",)`）：表头含该关键字的列里**有值**的行也计入要货，不看要货人是谁，与 `类型 == "要货"` 的行一起按 `(料号, 周)` 相加（`类型` 列条件对这些行不生效）。
+> - 真实样例基线（period=2026-12-07，当前交付副本）：**0 写入 / 1964 零跳过 / 0 冲突 / 10 未更新**。
+> - 兼容性：`plan_roll_forward` 签名不变；`InputParseConfig` 只新增带默认值的字段（§4 允许）。
 >
 > **v1.11 变更（owner 2026-12-17 确认）**：
 > - **§1.8.6 新增 锁模式 `period_first_week`（默认）**：`writable_from = period`（新表首周 F）、`locked_through = F - 7`；`locked_through`/`writable_from` 必须为 null，`period` 必须给出；**忽略 `today`**。首周之前整周锁死。旧模式 `derive_from_today` / `config_date_with_structural_guard` 保留。结构守卫 `writable_from >= structural_boundary` 保留。
@@ -221,6 +228,7 @@ class InputParseConfig:
     day_col_end: int                    # 默认 164 = FH 列（130 个日粒度列）
     day_header_format: str              # 默认 "%Y-%m-%d"（样例表头是字符串日期）
     take_types: frozenset[str]          # 默认 {"要货"}；"回复" 单独取做对照，"差异" 忽略
+    person_header_keywords: tuple[str, ...]  # v1.12 新增，默认 ("要货人",)；表头含此关键字的列有值 → 该行也算要货
     period_from: str                    # 默认 "day_grid_first_col"（Q5）；禁用 sheet 名/文件名
 
 @dataclass(frozen=True)
@@ -248,7 +256,7 @@ owner 口述（item 8，2026-12-11）与真实数据双向验证后，规则如�
 
 **输入规约**
 
-1. Input 只取 `类型 == "要货"` 的行（第 28 列）；`回复` 仅作对照不入写路径；`差异` 忽略。
+1. Input 只取 `类型 == "要货"` 的行（第 28 列）；`回复` 仅作对照不入写路径；`差异` 忽略。**v1.12 增补**：表头含 `input.person_header_keywords`（默认 `要货人`）关键字的列里有值的行也算要货（如 `要货人 = 张三` 的行，不论 `类型` 列写什么），不看要货人是谁，按 `(料号, 周)` 与其它行相加。
 2. 日粒度网格（第 35..164 列，表头为日期）按 **周一为周起点** 聚合：`week_sum[m][W] = Σ 该物料落在 [W, W+6] 的日值`。
 3. **v1.10 修正（推翻 v1.6 原规则）**：原「物料出现在 Input 中、但某周没有数据 → 该周按 0 计」**作废**。现规则：**Input 未给出数据的 (物料, 周) 一律不参与计算、不写入**。理由：定期更新场景下 Input 只覆盖若干周（owner：「可能一周也可能多周，不确定」），按 0 计会把未覆盖的未来周清零 —— 实测 5 周输入清零 51 格（涉及 18 个周）、1 周输入 14 个写入全是清零。真正"要求归零"由 Input 里**显式写 0** 表达（产 `qty=0` 记录），与"没提到"（无记录）天然区分。
 4. **物料整体未出现在 Input 中** → **整块跳过，不参与任何周的计算**。这是 `PROJECT_CHARTER.md` 规则三的硬约束："CTB 中该物料原有需求全部保持不变，不清零、不调整"。见下方 §1.8.2.1。
@@ -271,6 +279,8 @@ owner 口述（item 8，2026-12-11）与真实数据双向验证后，规则如�
     否则:
         → WriteOp(sheet, demand_row[m], 目标列, 目标值)
 ```
+
+**v1.12 增补（等值不写）**：`目标值 == 现值` 时跳过，不产生 `WriteOp`，也不记 `ZeroCell`；原单元格（含公式）保留。只有值不同才进入上面的零值 / `WriteOp` 分支。
 
 **v1.10 关键差别**：循环范围从"每个物料 × 每个 CTB 周"收缩为"**Input 记录里实际存在的 (物料, 周) 对**"。这样：
 - Input 只给 1 周 → 只写那 1 周前移后的一列，其余周一格不动；
@@ -449,7 +459,7 @@ def load_ctb(path, config: CtbParseConfig, *, today: str | None = None) -> CtbMo
 
 **为什么不做 `--base` 链式增量的完整版**：`base_path` 已经实现"以上一批输出为基线"，与完整链式增量的业务效果一致，但不需要改幂等键语义、不需要新的冲突类型。owner 要求"这版本首先是完整实现，优化留后续迭代"，因此只做这一层。
 
-### 1.8.6 锁边界按新表首周锁死 + 首周堆叠（v1.11 新增，owner 2026-12-17 确认）
+### 1.8.6 锁边界按新表首周锁死 + 首周前移（v1.11 新增，owner 2026-12-17 确认；v1.12 改首周公式）
 
 **裁决**：新增锁模式 `period_first_week` 并设为 `config.yaml` 默认；旧模式保留。
 
@@ -464,11 +474,12 @@ today          = 忽略       # 不再影响边界
 - `period_first_week` 时 `locked_through`/`writable_from` 任一非 None → `InvalidInputError`。
 - 结构守卫保留：`writable_from < structural_boundary` → `InvalidInputError`。
 - 算法（只写 Demand 行）：
-  - 首周列：`CTB[F].Demand = CTB[F-7].Demand 现值（单元格空=0） + ΣInput[F]「要货」 + ΣInput[F+7]「要货」`。
+  - 首周列（v1.12）：`CTB[F].Demand = ΣInput[F]「要货」 + ΣInput[F+7]「要货」`（不再加 `CTB[F-7]` 现值）。
   - 其余周：源周 `S >= F + 14` 的 Input 合计写入 `CTB[S - 7]`（目标周 `W >= F + 7`），与 v1.10 前移规则一致；`Input[F]`、`Input[F+7]` 只进入首周公式。
   - 非 Input 覆盖的物料整块跳过；零值跳过、显式归零、scope=input_present_only 规则沿用。
   - 目标列 < F 的异常 Input 记 `LOCKED_WEEK_TARGET`，不写。
-  - 真实样例基线（period=2026-12-07）：交付副本 220 写入 / 26 零跳过 / 0 冲突 / 10 未更新；源母本 228 / 18 / 0 / 10。
+  - 等值不写（v1.12）：`目标值 == 现值` 时跳过，不写、不记 `ZeroCell`，保留原格（含公式）。
+  - 真实样例基线（period=2026-12-07，v1.12，当前交付副本）：0 写入 / 1964 零跳过 / 0 冲突 / 10 未更新。（v1.11 历史基线：交付副本 220/26/0/10、源母本 228/18/0/10。）
 
 ### 1.8.1 PD 缺口裁决（v1.4）
 
@@ -775,6 +786,7 @@ input:
   day_col_start: 35           # AI 列（已确认）
   day_col_end: 164            # FH 列（已确认）
   take_types: ["要货"]        # "回复" 单独取，"差异" 忽略（已确认）
+  person_header_keywords: ["要货人"]   # v1.12：表头含此关键字的列有值 -> 该行也算要货（不看要货人是谁，同料号相加）
   period_from: day_grid_first_col   # 禁用 sheet 名与文件名（已确认）
 
 roll_forward:
@@ -845,5 +857,9 @@ logging:
 - [ ] **v1.11 默认锁模式**：`config.yaml` 默认 `mode: period_first_week`；`writable_from = period`、`locked_through = period - 7`，忽略 `today`；`period=None` 或两日期非 null → `InvalidInputError`；结构守卫保留
 - [ ] **v1.11 首周堆叠**：`CTB[F].Demand = CTB[F-7]现值（空=0）+ Input[F] + Input[F+7]`；源周 `S >= F+14` 仍写入 `S-7`；仅写 Demand 行；目标列 < F 记 `LOCKED_WEEK_TARGET` 不写
 - [ ] **v1.11 真实基线**（period=2026-12-07）：交付副本 220 写入 / 26 零跳过 / 0 冲突 / 10 未更新；源母本 228 / 18 / 0 / 10
+- [ ] **v1.12 首周公式**：`CTB[F].Demand = ΣInput[F] + ΣInput[F+7]`，不含 `CTB[F-7]` 现值；源周 `S >= F+14` 仍写 `S-7`；仅写 Demand 行
+- [ ] **v1.12 等值不写**：`目标值 == 现值` 时跳过，不产生 `WriteOp`/`ZeroCell`，保留原格（含公式）
+- [ ] **v1.12 要货人行**：`input.person_header_keywords` 命中列有值的行算要货，忽略要货人身份，按 `(料号, 周)` 相加；`类型` 列条件对这些行不生效
+- [ ] **v1.12 真实基线**（period=2026-12-07）：当前交付副本 0 写入 / 1964 零跳过 / 0 冲突 / 10 未更新
 - [ ] **G2**：`RollForwardRules` **没有** `lock_mode` 字段；`RunReport.lock_mode` 的值来自 `LockBoundaryRule.mode`，全仓只有一处判定 mode 的代码
 - [ ] **G3**：`load_ctb` 仍可两参调用；`period` 来自 `CtbParseConfig.period`；`today` 是 keyword-only；`derive_from_today` + `period=None` → `InvalidInputError`

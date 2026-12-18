@@ -1,6 +1,6 @@
 # P4-1 真实样例端到端验收报告
 
-日期：2026-12-11（首版，契约 v1.9）；2026-12-17 追加 §9（契约 v1.11 当前默认复验）　执行：Project Dispatcher
+日期：2026-12-11（首版，契约 v1.9）；2026-12-17 追加 §9（契约 v1.11 复验）；2026-12-18 追加 §10（契约 v1.12 当前默认复验）　执行：Project Dispatcher
 
 本文件随仓库版本化（原 `output/p4-1-e2e-report.md` 已被 `.gitignore` 排除，不可作交付证据）。
 
@@ -110,7 +110,7 @@ F 盘上 pytest 默认临时目录会撞名（`could not create numbered dir wit
 - BAT 由真人双击的 GUI 行为（已用 `cmd /c` 等价验证）
 - 真机 PyYAML（本机用 ruamel shim 代替）
 
-## 9. 契约 v1.11 复验（2026-12-17，当前默认）
+## 9. 契约 v1.11 复验（2026-12-17，历史口径；v1.12 见 §10）
 
 `config/config.yaml` 默认锁模式已切为 `lock_rule.mode: period_first_week`（`locked_through` / `writable_from` 写 `null`）：`writable_from = period`（首周 F）、`locked_through = F - 7`，`today` 不移动边界；首周列按 `Prev + I(F) + I(F+7)` 堆叠，源周 `S >= F + 14` 仍前移到 `S - 7`，只写 Demand 行。上一节 §7 / §7.1 是 v1.10 `derive_from_today` 的历史口径记录，仅作兼容模式参考。
 
@@ -124,3 +124,21 @@ F 盘上 pytest 默认临时目录会撞名（`could not create numbered dir wit
 - 首周列（F=2026-12-07）按「前一周现值 + 首周 + 下一周」堆叠写入：交付副本基线中 `303030700112` 写入 400.0、`303030700115` 写入 300.0；源母本基线首周 10 格写入（`303030700112` 437.0、`303030700115` 350.0）。
 - 首周之前的周（≤ 2026-11-30）全部锁死，无任何写入；仅 Demand 行被写，SP / Balance 行未动。
 - 自动化测试：`pytest tests -q` → **232 passed, 0 failed**（其中 `tests/test_v1_11_rules.py` 16 条覆盖首周堆叠、锁死列不写、后续周前移、pre-first 越界 / 缺列、非周一 period、`all_ctb_weeks` 拒绝等）。
+
+## 10. 契约 v1.12 复验（2026-12-18，当前默认）
+
+`config/config.yaml` 默认 `lock_rule.mode: period_first_week`（`locked_through` / `writable_from` 写 `null`）：`writable_from = period`（首周 F）、`locked_through = F - 7`，`today` 不移动边界。v1.12 相对 v1.11 的规则变化：
+
+- 首周列 `CTB[F].Demand = ΣInput[F] + ΣInput[F+7]`，**不再加 `CTB[F-7]` 现值**；
+- 写入前先比现值，`目标值 == 现值` 时**跳过不写**（保留原格，含公式），不记 `ZeroCell`；
+- Input 表头含 `要货人`（`input.person_header_keywords`）的列有值的行也算要货，忽略要货人是谁，按 `(料号, 周)` 相加。
+
+同一批真实数据（期次 2026-12-07，F=2026-12-07、锁定至 2026-11-30）：
+
+| 基线 | 写入 | 零值跳过 | 冲突 | 未更新 |
+|---|---|---|---|---|
+| 交付副本（本周定时基线） | 0 | 1964 | 0 | 10 |
+
+- 当前交付副本已与 Input 完全一致，故本轮写入 0 格、等值跳过 1964 格，逐格回读一致。
+- 首周之前的周（≤ 2026-11-30）仍全部锁死、零写入；仅 Demand 行被写，SP / Balance 行未动。
+- 自动化测试：`pytest tests -q` → 用例 **233**（其中 `tests/test_v1_11_rules.py` 16 条按 v1.12 口径：首周 `I(F)+I(F+7)`、等值不写、真实夹具 0/1964/0/10；`tests/test_parser.py` 新增 1 条要货人列用例）。本次会话沙箱内复跑受临时目录权限限制，未能全绿，详见 `TEST_REPORT.md` §1。

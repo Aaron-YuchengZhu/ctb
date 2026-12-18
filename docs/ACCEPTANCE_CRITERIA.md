@@ -1,6 +1,6 @@
 # CTB Processor — 验收标准
 
-> 版本：v1.2（2026-12-17，CTB v1.11 首周锁边界 + 首周堆叠）｜维护人：Product Architect｜执行：Code Auditor 独立验收，PD 组织
+> 版本：v1.3（2026-12-18，CTB v1.12 首周 = Input[F]+Input[F+7] 不再加前周现值 + 等值不写 + 要货人行纳入）｜维护人：Product Architect｜执行：Code Auditor 独立验收，PD 组织
 > 规则：每条标准必须可被独立复跑验证。无证据不给 PASS。
 
 ---
@@ -54,14 +54,14 @@
 - [ ] **`derive_period()` 不写文件**：调用前后输入文件 SHA256 相同
 - [ ] `interfaces/` 下无任何期次推导代码（静态检查，只允许透传 `period`）
 
-### C2 算法（v1.6 Q3 已解，v1.11 按 §1.8.2 / §1.8.6 实现）
-- [ ] **规则一 首周堆叠 + 其余周前移**：`CTB[F].Demand = CTB[F-7].Demand 现值（空=0） + Input[F] + Input[F+7]`；其余周 `目标值 = Σ Input[m] 在 [S, S+6] 的「要货」日值`（`S >= F+14`），`写入列 = S - 7 天`
-- [ ] **与真实样例逐格一致**：以 CTB 12.3 + 要货计划回复 12.7 为 fixture（period=2026-12-07），按 §1.8.6 规则全格一致，交付副本基线 **220 写入 / 26 零跳过 / 0 冲突 / 10 未更新**，源母本基线 **228 / 18 / 0 / 10**
+### C2 算法（v1.6 Q3 已解，v1.12 按 §1.8.2 / §1.8.6 实现）
+- [ ] **规则一 首周取两周期要货 + 其余周前移**：`CTB[F].Demand = Input[F] + Input[F+7]`（v1.12：不再加前一周现值）；其余周 `目标值 = Σ Input[m] 在 [S, S+6] 的「要货」日值`（`S >= F+14`），`写入列 = S - 7 天`
+- [ ] **与真实样例逐格一致**：以 CTB 12.3 + 要货计划回复 12.7 为 fixture（period=2026-12-07），按 §1.8.6 规则全格一致，v1.12 基线（当前交付副本）**0 写入 / 1964 零跳过 / 0 冲突 / 10 未更新**（v1.11 历史基线：交付副本 220/26/0/10、源母本 228/18/0/10）
 - [ ] **v1.10 范围收窄（沿用）**：`plan_roll_forward` 只遍历 Input 中实际存在的 `(物料, 周)` 对
 - [ ] 锁定区（v1.11 首周 F=2026-12-07 时 **< 2026-12-07**，即 <= 2026-11-30）**零写入**。**真实样例 `LOCKED_WEEK_TARGET` = 0**
 - [ ] **v1.10 冲突只在「Input 明确给出与已发货历史矛盾的值」时产生**：构造一条 Input 记录，其前移目标落在锁定区且值 ≠ 现值 → 恰好 1 条 `LOCKED_WEEK_TARGET`
 - [ ] **锁定区不变式**：锁定区所有格子在输出文件中的值，与输入文件逐格相同（独立测试，不依赖 conflicts 计数）
-- [ ] `2026-11-30` 这一周（旧前移目标、v1.11 下属于锁定区）整周不写；其现值参与首周堆叠；异常 Input 在该周产生目标值时记 `LOCKED_WEEK_TARGET`
+- [ ] `2026-11-30` 这一周（旧前移目标、v1.11 起属于锁定区）整周不写；其现值不再参与首周公式（v1.12）；异常 Input 在该周产生目标值时记 `LOCKED_WEEK_TARGET`
 - [ ] **右边界**：Input 末周 2028-05-29 前移目标 2028-05-22 落在 CTB 周列范围内 → 正常写入，无 `WEEK_OUT_OF_RANGE`
 - [ ] **规则二 锁定周**：目标为锁定周 → 产生 `LOCKED_WEEK_TARGET`，该物料该周不写入
 - [ ] **规则三 缺失物料**（v1.9 强化）：Input 未覆盖的物料（实测 10 个），其所有周值在输出中与输入完全一致，且出现在 `untouched` 清单。**必须构造一个缺席物料、其可写区有非零历史值**，断言该物料整块逐格未变、不产生 `WriteOp`/`ZeroCell`/`Conflict`。只测真实样例的 10 个物料不够——它们可写区恰好全为 0，测不出"缺席即清零"这个 bug。
@@ -71,7 +71,7 @@
 - [ ] 算法确定性：同输入两次调用结果完全相同
 - [ ] `algorithm.py` 无文件 IO、无 openpyxl import（静态检查）
 - [ ] **`plan_roll_forward()` 不再抛 `NotImplementedError`**（v1.6），返回真实 `RollForwardPlan`
-- [ ] **零值跳过（v1.7，v1.11 计数更新）**：`target==0 且原值==0` 的格子不产生 `WriteOp`。真实样例全量输入下交付副本 **`zero_skipped_count == 26`**、源母本 **18**
+- [ ] **零值跳过（v1.7，v1.12 计数更新）**：`target==0 且原值==0` 的格子不产生 `WriteOp`。真实样例全量输入下当前交付副本 **`zero_skipped_count == 1964`**（v1.11 历史：交付副本 26、源母本 18）
 - [ ] **反例护栏（v1.10 三条，必须各一条 fixture）**：
   1. **未覆盖周不清零**：Input 只覆盖 5 周（真实样例截断），断言其余可写周**零 `WriteOp`**（v1.9 实现会写 51 条清零，此用例必须能测出该 bug）
   2. **显式归零仍生效**：Input 某物料某周显式填 `0`、CTB 该目标格现值非 0 → **必须产生 `WriteOp` 写 0**
@@ -120,6 +120,9 @@
 - [ ] **adapter 新字段**：`base_path_used`、`writable_from` 两个键存在且与本次实际使用值一致（字段只增不减）
 
 ### C9 v1.11 新规则（契约 §1.8.6）
+
+> 注：本节为 v1.11 规则记录；首周公式与基线已被 v1.12 取代，见 C10。
+
 - [ ] **默认锁模式**：`config.yaml` 默认 `lock_rule.mode: period_first_week`，两日期为 null
 - [ ] **锁边界**：`writable_from = period`（首周 F）、`locked_through = F - 7`；注入不同 `today` 边界不变（忽略 today）
 - [ ] **配置校验**：`period_first_week` 下 `period=None` → `InvalidInputError`；`locked_through`/`writable_from` 非 null → `InvalidInputError`；结构守卫 `writable_from < structural_boundary` → `InvalidInputError`
@@ -129,6 +132,13 @@
 - [ ] **只写 Demand 行**：SP/Balance 行逐格不变
 - [ ] **真实基线**：交付副本 220 / 26 / 0 / 10；源母本 228 / 18 / 0 / 10（period=2026-12-07）
 - [ ] **旧模式兼容**：`derive_from_today` 与 `config_date_with_structural_guard` 行为不变（原有测试全绿）
+
+### C10 v1.12 新规则（契约 §1.8.2 / §1.8.6）
+- [ ] **首周公式**：`CTB[F].Demand = ΣInput[F] + ΣInput[F+7]`，不含 `CTB[F-7]` 现值；`S >= F+14` 仍写 `S-7`；仅写 Demand 行
+- [ ] **等值不写**：`目标值 == 现值` 时跳过，不产生 `WriteOp`/`ZeroCell`，保留原格（含公式）
+- [ ] **要货人行**：`input.person_header_keywords`（默认 `["要货人"]`）命中列有值的行算要货，忽略要货人身份，按 `(料号, 周)` 相加；`类型` 列条件对这些行不生效
+- [ ] **真实基线**：当前交付副本 0 写入 / 1964 零跳过 / 0 冲突 / 10 未更新（period=2026-12-07）
+- [ ] **旧规则兼容**：`plan_roll_forward` 签名不变；`InputParseConfig.person_header_keywords` 默认值存在
 
 ### C6 失败路径
 - [ ] 输出路径不可写 → `FAILED`，不产生半成品正式输出

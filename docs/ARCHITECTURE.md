@@ -1,6 +1,6 @@
 # CTB Processor — 技术架构
 
-> 版本：v1.11（锁边界模式 `period_first_week`）｜维护人：Product Architect｜上位：`PROJECT_CHARTER.md`、`DEVELOPMENT_CONSTRAINTS.md`
+> 版本：v1.12（v1.11 锁边界 `period_first_week`；v1.12 首周公式 = Input[F]+Input[F+7]、等值不写、要货人行纳入）｜维护人：Product Architect｜上位：`PROJECT_CHARTER.md`、`DEVELOPMENT_CONSTRAINTS.md`
 
 ---
 
@@ -104,6 +104,8 @@
 3. parser: 解析 Input → [InputRecord(material, week, qty)]
 4. validator: 结构校验 → 不通过则 fail-fast（exit 3），原始文件未被触碰
 5. algorithm: plan_roll_forward(...) → RollForwardPlan(write_ops, conflicts, untouched)
+   （v1.12：首周 F = ΣInput[F] + ΣInput[F+7]，不再加 F-7 现值；目标值 == 现值时跳过不写；
+    Input 表头含「要货人」的列有值 → 该行计入要货，忽略要货人身份，按 (料号, 周) 相加）
 6. writer: 白名单写入 → output/processed/<name>_<run_id>.xlsx
 7. audit: 重开输出文件比对 → 不一致则 FAIL（exit 4），删除/隔离该输出
 8. audit: 生成报告 → output/reports/<run_id>/{changes,conflicts,untouched,report}
